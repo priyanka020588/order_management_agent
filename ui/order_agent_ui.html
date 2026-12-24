@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order Agent</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --line: #d7deea;
+      --text: #000000;
+      --muted: #4b5568;
+      --accent: #1d4ed8;
+      --order-id: #1565c0;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    main {
+      max-width: 760px;
+      margin: 40px auto;
+      padding: 0 20px 40px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+
+    p.lead {
+      margin: 0 0 24px;
+      color: var(--muted);
+    }
+
+    form, #results {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 96px;
+      resize: vertical;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font: inherit;
+      color: var(--text);
+    }
+
+    button {
+      margin-top: 12px;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    #results {
+      margin-top: 20px;
+      min-height: 180px;
+      color: #000000;
+      line-height: 1.5;
+      white-space: normal;
+    }
+
+    #results .placeholder {
+      color: var(--muted);
+    }
+
+    .turn {
+      margin: 0 0 16px;
+      color: #000000;
+    }
+
+    .turn:last-child { margin-bottom: 0; }
+
+    .turn .who {
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .turn.user .who { color: #1f2937; }
+
+    .order-id {
+      color: #1565c0;
+      font-weight: 700;
+    }
+
+    .booking-detail {
+      color: #000000;
+    }
+
+    .error { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Order Agent</h1>
+    <p class="lead">Type a booking request in plain English. Follow-up questions stay in the same conversation.</p>
+
+    <form id="chat-form">
+      <label for="prompt">Booking request</label>
+      <textarea id="prompt" name="prompt" placeholder="Create a booking for Priyanka Agarwal..." required></textarea>
+      <button id="submit" type="submit">Submit</button>
+    </form>
+
+    <section id="results" aria-live="polite">
+      <div class="placeholder">Agent responses will appear here.</div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("chat-form");
+    const promptBox = document.getElementById("prompt");
+    const submitButton = document.getElementById("submit");
+    const results = document.getElementById("results");
+
+    function escapeHtml(value) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function formatAgentText(text) {
+      let formatted = escapeHtml(text || "");
+      formatted = formatted.replace(
+        /((?:booking|order)\s*ids?|(?:booking|order)id|booking\s*#|order\s*#)(\s*[:|#*]+\s*|\s+)(\**\s*)(\d+)/gi,
+        '$1$2$3<span class="order-id">$4</span>'
+      );
+      formatted = formatted.replace(
+        /(\|\s*\**\s*(?:booking|order)\s*ids?\s*\**\s*\|\s*\**)(\d+)/gi,
+        '$1<span class="order-id">$2</span>'
+      );
+      formatted = formatted.replace(
+        /((?:booking|order)\s+\**)(\d+)(\**)/gi,
+        '$1<span class="order-id">$2</span>$3'
+      );
+      formatted = formatted.replace(
+        /(\|\s*\**\s*(?:guest(?:\s+name)?|first\s*name|last\s*name|total\s*price|price|deposit(?:\s*paid)?|check-?in|check-?out|additional\s*needs|extras)\s*\**\s*\|\s*\**)([^|\n<]+?)(\s*\|)/gi,
+        '$1<span class="booking-detail">$2</span>$3'
+      );
+      formatted = formatted.replace(
+        /((?:\*\*)?(?:guest(?:\s+name)?|first\s*name|last\s*name|total\s*price|price|deposit(?:\s*paid)?|check-?in|check-?out|additional\s*needs|extras)(?:\*\*)?\s*:\s*\**\s*)([^\n<]+)/gi,
+        '$1<span class="booking-detail">$2</span>'
+      );
+      formatted = formatted.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (date, offset, source) => {
+        const before = source.slice(0, offset);
+        if (before.lastIndexOf("<span") > before.lastIndexOf("</span>")) return date;
+        return '<span class="booking-detail">' + date + "</span>";
+      });
+      return formatted.replaceAll("\n", "<br>\n");
+    }
+
+    function appendTurn(role, html) {
+      const placeholder = results.querySelector(".placeholder");
+      if (placeholder) placeholder.remove();
+      const turn = document.createElement("article");
+      turn.className = "turn " + role;
+      turn.innerHTML = '<div class="who">' + (role === "user" ? "You" : "Agent") + "</div>" + html;
+      results.appendChild(turn);
+      results.scrollTop = results.scrollHeight;
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const prompt = promptBox.value.trim();
+      if (!prompt) return;
+
+      appendTurn("user", escapeHtml(prompt));
+      promptBox.value = "";
+      submitButton.disabled = true;
+      submitButton.textContent = "Working...";
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          appendTurn("agent", '<span class="error">' + escapeHtml(data.error || "Request failed.") + "</span>");
+        } else {
+          const html = data.html || formatAgentText(data.text || "");
+          appendTurn("agent", html);
+        }
+      } catch (err) {
+        appendTurn("agent", '<span class="error">' + escapeHtml(String(err)) + "</span>");
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Submit";
+        promptBox.focus();
+      }
+    });
+  </script>
+</body>
+</html>

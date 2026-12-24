@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Local web server for the multi-turn Restful Booker order agent."""
+
+from __future__ import annotations
+
+import atexit
+import html
+import os
+import re
+import threading
+from pathlib import Path
+
+from cursor_sdk import Agent, CursorAgentError, LocalAgentOptions
+from flask import Flask, jsonify, request, send_from_directory
+
+from order_agent.booker_client import BookerClient
+from order_agent.order_agent import INSTRUCTIONS, MODEL, build_tools
+
+ROOT = Path(__file__).resolve().parent.parent
+UI_DIR = ROOT / "ui"
+HOST = "127.0.0.1"
+PORT = 5050
+
+ORDER_ID_RE = re.compile(
+    r"(?i)("
+    r"(?:booking|order)\s*ids?"
+    r"|(?:booking|order)id"
+    r"|booking\s*#"
+    r"|order\s*#"
+    r")"
+    r"(\s*[:|#*]+\s*|\s+)"
+    r"(\**\s*)(\d+)"
+)
+BOOKING_ID_CELL_RE = re.compile(
+    r"(?i)(\|\s*\**\s*(?:booking|order)\s*ids?\s*\**\s*\|\s*\**)(\d+)"
+)
+BARE_BOOKING_ID_RE = re.compile(
+    r"(?i)((?:booking|order)\s+\**)(\d+)(\**)"
+)
+DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+DETAIL_LABEL = (
+    r"(?:guest(?:\s+name)?|first\s*name|last\s*name|total\s*price|price|"
+    r"deposit(?:\s*paid)?|check-?in|check-?out|additional\s*needs|extras)"
+)
+DETAIL_TABLE_RE = re.compile(
+    rf"(?i)(\|\s*\**\s*{DETAIL_LABEL}\s*\**\s*\|\s*\**)([^|\n<]+?)(\s*\|)"
+)
+DETAIL_COLON_RE = re.compile(
+    rf"(?i)((?:\*\*)?{DETAIL_LABEL}(?:\*\*)?\s*:\s*\**\s*)([^\n<]+)"
+)
+
+app = Flask(__name__)
+
+
+def load_env_file(path: Path) -> None:
+    if not path.is_file():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def format_agent_response(text: str) -> str:
+    """Escape agent text and mark order IDs in blue and booking details in black."""
+    escaped = html.escape(text or "")
+
+    def mark_id(match: re.Match[str]) -> str:
+        prefix = "".join(match.groups()[:-1])
+        booking_id = match.group(match.lastindex or 1)
+        return f'{prefix}<span class="order-id">{booking_id}</span>'
+
+    formatted = ORDER_ID_RE.sub(mark_id, escaped)
+    formatted = BOOKING_ID_CELL_RE.sub(mark_id, formatted)
+    formatted = BARE_BOOKING_ID_RE.sub(
+        lambda match: (
+            f'{match.group(1)}<span class="order-id">{match.group(2)}</span>{match.group(3)}'
+        ),
+        formatted,
+    )
+    formatted = DETAIL_TABLE_RE.sub(
+        lambda match: (
+            f'{match.group(1)}<span class="booking-detail">{match.group(2).strip()}</span>{match.group(3)}'
+        ),
+        formatted,
+    )
+    formatted = DETAIL_COLON_RE.sub(
+        lambda match: (
+            f'{match.group(1)}<span class="booking-detail">{match.group(2).rstrip()}</span>'
+        ),
+        formatted,
+    )
+    def mark_bare_date(match: re.Match[str]) -> str:
+        before = formatted[: match.start()]
+        if before.rfind("<span") > before.rfind("</span>"):
+            return match.group(0)
+        return f'<span class="booking-detail">{match.group(0)}</span>'
+
+    formatted = DATE_RE.sub(mark_bare_date, formatted)
+    return formatted.replace("\n", "<br>\n")
+
+
+class OrderAgentSession:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._client: BookerClient | None = None
+        self._agent_cm = None
+        self._agent: Agent | None = None
+        self._include_instructions = True
+
+    def start(self) -> None:
+        api_key = os.environ.get("CURSOR_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError("Set CURSOR_API_KEY in the environment or in .env.")
+
+        self._client = BookerClient()
+        self._agent_cm = Agent.create(
+            api_key=api_key,
+            model=MODEL,
+            local=LocalAgentOptions(
+                cwd=str(ROOT),
+                custom_tools=build_tools(self._client),
+            ),
+        )
+        self._agent = self._agent_cm.__enter__()
+
+    def ask(self, prompt: str) -> str:
+        if self._agent is None:
+            raise RuntimeError("Order agent session is not started.")
+
+        with self._lock:
+            message = (
+                f"{INSTRUCTIONS}\nUser request: {prompt}"
+                if self._include_instructions
+                else prompt
+            )
+            result = self._agent.send(message).wait()
+            self._include_instructions = False
+
+        if result.status == "error":
+            raise RuntimeError(f"run failed: {result.id}")
+        if result.status != "finished":
+            raise RuntimeError(f"run ended with status {result.status}: {result.id}")
+        return result.result or ""
+
+    def close(self) -> None:
+        if self._agent_cm is not None:
+            self._agent_cm.__exit__(None, None, None)
+            self._agent_cm = None
+            self._agent = None
+        if self._client is not None:
+            self._client.close()
+            self._client = None
+
+
+SESSION = OrderAgentSession()
+
+
+@app.get("/")
+def index():
+    return send_from_directory(UI_DIR, "order_agent_ui.html")
+
+
+@app.post("/api/chat")
+def chat():
+    payload = request.get_json(silent=True) or {}
+    prompt = str(payload.get("prompt") or "").strip()
+    if not prompt:
+        return jsonify({"ok": False, "error": "Enter a booking request."}), 400
+
+    try:
+        text = SESSION.ask(prompt)
+    except CursorAgentError as err:
+        return jsonify({"ok": False, "error": err.message}), 502
+    except Exception as err:
+        return jsonify({"ok": False, "error": str(err)}), 500
+
+    return jsonify(
+        {
+            "ok": True,
+            "text": text,
+            "html": format_agent_response(text),
+        }
+    )
+
+
+def main() -> None:
+    load_env_file(ROOT / ".env")
+    SESSION.start()
+    atexit.register(SESSION.close)
+    print(f"Order agent UI: http://{HOST}:{PORT}", flush=True)
+    app.run(host=HOST, port=PORT, debug=False, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

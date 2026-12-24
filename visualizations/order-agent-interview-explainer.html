@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order agent interview explainer</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --ink: #1c2430;
+      --muted: #5b6775;
+      --line: #c5ced8;
+      --card: #ffffff;
+      --agent: #dbeafe;
+      --agent-border: #2563eb;
+      --api: #ffedd5;
+      --api-border: #c2410c;
+      --ok: #dcfce7;
+      --ok-border: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+    h1, h2 {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-weight: 600;
+      margin: 0 0 12px;
+    }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.15rem; }
+    .pitch {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 0 0 28px;
+    }
+    .pitch p { margin: 0; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .flow, .session {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+    }
+    .box {
+      width: min(100%, 520px);
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      padding: 12px 14px;
+      text-align: center;
+      background: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .box strong { display: block; font-size: 0.98rem; }
+    .box span { display: block; color: var(--muted); font-size: 0.86rem; margin-top: 4px; }
+    .agent { background: var(--agent); border-color: var(--agent-border); }
+    .api { background: var(--api); border-color: var(--api-border); }
+    .result { background: var(--ok); border-color: var(--ok-border); }
+    .arrow {
+      width: 2px;
+      height: 28px;
+      background: var(--ink);
+      position: relative;
+    }
+    .arrow::after {
+      content: "";
+      position: absolute;
+      left: -5px;
+      bottom: -1px;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 8px solid var(--ink);
+    }
+    .back {
+      width: min(100%, 520px);
+      margin-top: 10px;
+      text-align: center;
+      color: var(--muted);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 0.86rem;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      margin: 0 0 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .swatch {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      margin-right: 6px;
+      vertical-align: -1px;
+      border: 1px solid var(--ink);
+    }
+    .swatch.agent { background: var(--agent); border-color: var(--agent-border); }
+    .swatch.api { background: var(--api); border-color: var(--api-border); }
+    .swatch.result { background: var(--ok); border-color: var(--ok-border); }
+    @media (max-width: 640px) {
+      main { padding: 20px 14px 36px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Order management agent</h1>
+    <div class="pitch">
+      <p>
+        Elevator pitch: This is a conversational order desk on top of the Restful Booker API.
+        A user types a request in plain English, a Cursor SDK agent decides which order action to take,
+        and a separate HTTP client talks to the booking service. The agent never invents booking data;
+        it calls tools, reads the API result, and prints the outcome. The same session stays open,
+        so follow-up questions such as “change that order” or “delete it” still know the booking ID.
+      </p>
+    </div>
+
+    <section>
+      <h2>End-to-end request flow</h2>
+      <div class="legend">
+        <span><i class="swatch agent"></i>Agent layer</span>
+        <span><i class="swatch api"></i>API / HTTP layer</span>
+        <span><i class="swatch result"></i>User-visible result</span>
+      </div>
+      <div class="flow" role="img" aria-label="User text flows through the order agent, tools, HTTP client, Restful Booker API, and back to a printed result">
+        <div class="box">
+          <strong>1. User text input</strong>
+          <span>Create, get, list, update, or delete an order</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box agent">
+          <strong>2. order_agent.py</strong>
+          <span>Cursor SDK agent, composer-2.5, conversation loop</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box agent">
+          <strong>3. Tool calls</strong>
+          <span>list_orders, get_order, create_order, update_order, replace_order, delete_order</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box api">
+          <strong>4. booker_client.py</strong>
+          <span>HTTP layer: auth token, JSON requests, status handling</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box api">
+          <strong>5. Restful Booker API</strong>
+          <span>https://restful-booker.herokuapp.com</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box api">
+          <strong>6. API response</strong>
+          <span>ok, HTTP status, booking data or error</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box agent">
+          <strong>7. Back to the agent</strong>
+          <span>Reads tool result and writes the outcome</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box result">
+          <strong>8. Printed result</strong>
+          <span>Booking ID, guest, price, dates, success or error</span>
+        </div>
+        <p class="back">Return path: API → booker_client.py → tool result → agent → terminal</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Multi-turn session flow</h2>
+      <div class="session" role="img" aria-label="First request starts the session, follow-up prompts keep the same agent, exit ends the session">
+        <div class="box">
+          <strong>Start</strong>
+          <span>python order_agent.py "Create an order for ..."</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box agent">
+          <strong>First request</strong>
+          <span>Instructions + user text, same Agent instance</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box result">
+          <strong>Printed outcome</strong>
+          <span>Example: booking ID 4336 created</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box">
+          <strong>Follow-up prompt &gt;</strong>
+          <span>Get that order / change the name / delete it</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box agent">
+          <strong>Same session</strong>
+          <span>Conversation history keeps the booking ID</span>
+        </div>
+        <div class="arrow" aria-hidden="true"></div>
+        <div class="box">
+          <strong>Repeat &gt; until exit</strong>
+          <span>Type exit or quit to close the agent</span>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
