@@ -2,14 +2,47 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 import httpx
 
+from .logging_config import configure_logging, preview, redact_body, redact_headers
+
 DEFAULT_BASE_URL = "https://restful-booker.herokuapp.com"
 DEFAULT_USERNAME = "admin"
 DEFAULT_PASSWORD = "password123"
+
+log = logging.getLogger(__name__)
+
+
+def _log_http_request(request: httpx.Request) -> None:
+    method = request.method.upper()
+    raw_body = request.content.decode("utf-8", errors="replace") if request.content else ""
+    log.info(
+        "[HTTP %s] url=%s params=%s body=%s headers=%s",
+        method,
+        str(request.url),
+        preview(dict(request.url.params)),
+        preview(redact_body(raw_body)),
+        preview(redact_headers(request.headers)),
+    )
+
+
+def _log_http_response(response: httpx.Response) -> None:
+    try:
+        if not response.is_stream_consumed:
+            response.read()
+        body = response.text
+    except Exception as err:
+        body = f"<unreadable:{err}>"
+    log.info(
+        "[RESPONSE] status=%s url=%s preview=%s",
+        response.status_code,
+        str(response.request.url),
+        preview(body),
+    )
 
 
 class BookerClient:
@@ -20,11 +53,19 @@ class BookerClient:
         password: str | None = None,
         timeout: float = 30.0,
     ) -> None:
+        configure_logging()
         self.base_url = (base_url or os.environ.get("BOOKER_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
         self.username = username or os.environ.get("BOOKER_USERNAME") or DEFAULT_USERNAME
         self.password = password or os.environ.get("BOOKER_PASSWORD") or DEFAULT_PASSWORD
         self._token: str | None = None
-        self._http = httpx.Client(base_url=self.base_url, timeout=timeout)
+        self._http = httpx.Client(
+            base_url=self.base_url,
+            timeout=timeout,
+            event_hooks={
+                "request": [_log_http_request],
+                "response": [_log_http_response],
+            },
+        )
 
     def close(self) -> None:
         self._http.close()

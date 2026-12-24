@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import atexit
 import html
+import logging
 import os
 import re
 import threading
@@ -14,7 +15,10 @@ from cursor_sdk import Agent, CursorAgentError, LocalAgentOptions
 from flask import Flask, jsonify, request, send_from_directory
 
 from order_agent.booker_client import BookerClient
+from order_agent.logging_config import configure_logging, preview, redact
 from order_agent.order_agent import INSTRUCTIONS, MODEL, build_tools
+
+log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
@@ -115,6 +119,7 @@ class OrderAgentSession:
         if not api_key:
             raise RuntimeError("Set CURSOR_API_KEY in the environment or in .env.")
 
+        log.info("[METHOD] start model=%s", MODEL)
         self._client = BookerClient()
         self._agent_cm = Agent.create(
             api_key=api_key,
@@ -131,6 +136,7 @@ class OrderAgentSession:
             raise RuntimeError("Order agent session is not started.")
 
         with self._lock:
+            log.info("[REQUEST] method=ask prompt=%s", preview(prompt))
             message = (
                 f"{INSTRUCTIONS}\nUser request: {prompt}"
                 if self._include_instructions
@@ -158,6 +164,21 @@ class OrderAgentSession:
 SESSION = OrderAgentSession()
 
 
+@app.before_request
+def log_incoming_request() -> None:
+    payload: object
+    if request.method in {"POST", "PUT", "PATCH"}:
+        payload = request.get_json(silent=True) or {}
+    else:
+        payload = request.args.to_dict()
+    log.info(
+        "[REQUEST] method=%s path=%s params=%s",
+        request.method,
+        request.path,
+        preview(redact(payload)),
+    )
+
+
 @app.get("/")
 def index():
     return send_from_directory(UI_DIR, "order_agent_ui.html")
@@ -167,6 +188,7 @@ def index():
 def chat():
     payload = request.get_json(silent=True) or {}
     prompt = str(payload.get("prompt") or "").strip()
+    log.info("[REQUEST] method=chat prompt=%s", preview(prompt))
     if not prompt:
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
 
@@ -188,8 +210,10 @@ def chat():
 
 def main() -> None:
     load_env_file(ROOT / ".env")
+    configure_logging()
     SESSION.start()
     atexit.register(SESSION.close)
+    log.info("[REQUEST] server listening host=%s port=%s", HOST, PORT)
     print(f"Order agent UI: http://{HOST}:{PORT}", flush=True)
     app.run(host=HOST, port=PORT, debug=False, threaded=True)
 

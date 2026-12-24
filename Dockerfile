@@ -23,6 +23,7 @@ COPY config/ config/
 COPY ui/ ui/
 
 ENV PYTHONPATH=src
+ENV PYTHONUNBUFFERED=1
 
 EXPOSE 5050
 
