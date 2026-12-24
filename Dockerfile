@@ -1,0 +1,29 @@
+# Dockerfile — beginner notes (each step is a layer)
+#
+# 1) FROM  — start from a small official Python 3.12 image (no extra OS junk).
+# 2) WORKDIR — all later commands run inside /app in the container.
+# 3) COPY requirements.txt + RUN pip — install Python packages first so Docker
+#    can reuse this layer when only app code changes.
+# 4) COPY src/, server/, config/, ui/ — app code only. .env is NOT copied
+#    (keep secrets on the host; pass them with: docker run --env-file .env).
+# 5) ENV PYTHONPATH=src — same as local: Python can import the order_agent package.
+# 6) EXPOSE 5050 — documents the Flask port (still map it with -p 5050:5050).
+# 7) CMD — start the server with system Python (packages already installed via pip).
+
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY src/ src/
+COPY server/ server/
+COPY config/ config/
+COPY ui/ ui/
+
+ENV PYTHONPATH=src
+
+EXPOSE 5050
+
+CMD ["python", "server/order_agent_server.py"]

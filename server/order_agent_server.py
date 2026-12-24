@@ -18,7 +18,7 @@ from order_agent.order_agent import INSTRUCTIONS, MODEL, build_tools
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
-HOST = "127.0.0.1"
+HOST = "0.0.0.0"
 PORT = 5050
 
 ORDER_ID_RE = re.compile(

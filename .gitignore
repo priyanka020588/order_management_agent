@@ -2,5 +2,8 @@
 .vscode/
 __pycache__/
 *.pyc
+
+# Local secrets only (config/.env.example stays tracked)
 .env
+
 .DS_Store
