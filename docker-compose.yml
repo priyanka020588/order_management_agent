@@ -1,0 +1,37 @@
+# Flask UI stays on 5050. MCP is a sibling service on 5051.
+# Existing `docker run --name order-agent -p 5050:5050` still works without compose.
+#
+# UI only (leave a already-running order-agent container alone):
+#   docker compose up -d mcp
+# Both:
+#   docker compose up -d
+
+services:
+  flask:
+    build: .
+    image: order-agent
+    container_name: order-agent
+    ports:
+      - "5050:5050"
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: src
+      PYTHONUNBUFFERED: "1"
+    command: ["python", "server/order_agent_server.py"]
+
+  mcp:
+    build: .
+    image: order-agent
+    container_name: order-agent-mcp
+    ports:
+      - "5051:5051"
+    env_file:
+      - .env
+    environment:
+      PYTHONPATH: src
+      PYTHONUNBUFFERED: "1"
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "5051"
+    command: ["python", "-m", "order_agent.mcp_server"]

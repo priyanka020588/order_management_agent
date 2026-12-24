@@ -1,3 +1,4 @@
 cursor-sdk
 httpx
 flask
+mcp

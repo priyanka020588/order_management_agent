@@ -7,8 +7,8 @@
 # 4) COPY src/, server/, config/, ui/ — app code only. .env is NOT copied
 #    (keep secrets on the host; pass them with: docker run --env-file .env).
 # 5) ENV PYTHONPATH=src — same as local: Python can import the order_agent package.
-# 6) EXPOSE 5050 — documents the Flask port (still map it with -p 5050:5050).
-# 7) CMD — start the server with system Python (packages already installed via pip).
+# 6) EXPOSE 5050 — Flask UI (map with -p 5050:5050). 5051 is MCP HTTP if that process is started.
+# 7) CMD — Flask UI only. MCP is a separate process: python -m order_agent.mcp_server
 
 FROM python:3.12-slim
 
@@ -26,5 +26,6 @@ ENV PYTHONPATH=src
 ENV PYTHONUNBUFFERED=1
 
 EXPOSE 5050
+EXPOSE 5051
 
 CMD ["python", "server/order_agent_server.py"]

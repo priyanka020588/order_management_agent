@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from typing import Any
+from typing import Any, TextIO
 
 SECRET_KEYS = {
     "authorization",
@@ -30,11 +30,12 @@ class _FlushingStreamHandler(logging.StreamHandler):
         self.flush()
 
 
-def configure_logging() -> None:
+def configure_logging(*, stream: TextIO | None = None) -> None:
+    """Send logs to stdout by default (docker logs). Use stderr for MCP stdio."""
     global _CONFIGURED
     if _CONFIGURED:
         return
-    handler = _FlushingStreamHandler(sys.stdout)
+    handler = _FlushingStreamHandler(stream or sys.stdout)
     handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     root = logging.getLogger()
     root.handlers.clear()
@@ -42,6 +43,7 @@ def configure_logging() -> None:
     root.setLevel(logging.INFO)
     logging.getLogger("werkzeug").setLevel(logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("mcp").setLevel(logging.INFO)
     _CONFIGURED = True
 
 

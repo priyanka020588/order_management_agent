@@ -4,7 +4,7 @@ Python + Cursor SDK agent for Restful Booker bookings, with a Terminal CLI and o
 
 ## Layout
 
-- `src/order_agent/` — agent package (`order_agent.py`, `booker_client.py`)
+- `src/order_agent/` — agent package (`order_agent.py`, `booker_client.py`, `mcp_server.py`)
 - `server/` — Flask API for the web UI
 - `ui/` — static frontend (`order_agent_ui.html`)
 - `config/` — `/.env.example` template
@@ -38,3 +38,37 @@ python server/order_agent_server.py
 ```
 
 Open http://127.0.0.1:5050
+
+**MCP server (Claude / Cursor tools, no UI):**
+
+List tools:
+
+```bash
+export PYTHONPATH=src
+python -m order_agent.mcp_server --list-tools
+```
+
+stdio (Cursor / Claude Desktop spawn this process):
+
+```bash
+export PYTHONPATH=src
+python -m order_agent.mcp_server
+```
+
+Streamable HTTP on port 5051 (does not replace Flask on 5050):
+
+```bash
+export PYTHONPATH=src
+export MCP_TRANSPORT=streamable-http
+export MCP_HOST=0.0.0.0
+export MCP_PORT=5051
+python -m order_agent.mcp_server
+```
+
+Docker MCP alongside the existing UI container:
+
+```bash
+docker compose up -d mcp
+```
+
+MCP endpoint: `http://127.0.0.1:5051/mcp`. Flask stays at `http://127.0.0.1:5050`.
