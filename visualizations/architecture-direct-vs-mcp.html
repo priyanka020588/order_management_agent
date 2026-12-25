@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Order-agent architecture: direct vs MCP</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      background: #f6f5f1;
+      color: #1c1c1c;
+      padding: 28px 24px 48px;
+    }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+    .lede { color: #5c5c5c; font-size: 14px; margin: 0 0 20px; max-width: 72ch; }
+    .diagram {
+      background: #fff;
+      border: 1px solid #cfcbc3;
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <h1>Order-agent: direct path vs MCP path</h1>
+  <p class="lede">
+    Two facades share Operations + BookerClient. Flask never calls MCP. MCP never calls Flask.
+  </p>
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart TB
+  subgraph Direct["DIRECT path — no MCP"]
+    direction LR
+    UI["Flask UI<br/>order-agent :5050<br/>POST /api/chat"]
+    SDK["Cursor SDK Agent<br/>composer-2.5"]
+    OpsD["Operations<br/>list/get/create<br/>update/replace/delete"]
+    BC1["BookerClient"]
+    UI -->|"Agent.send prompt"| SDK
+    SDK -->|"CustomTool execute"| OpsD
+    OpsD -->|"BookerClient methods"| BC1
+  end
+
+  subgraph MCP["MCP path — no Flask"]
+    direction LR
+    GPT["ChatGPT cloud"]
+    CF["Cloudflare tunnel<br/>HTTPS …/mcp"]
+    Claude["Claude Desktop / Cursor<br/>127.0.0.1:5051/mcp"]
+    Srv["MCP Server<br/>order-agent-mcp :5051<br/>HTTP /mcp + stdio"]
+    OpsM["Operations<br/>same six functions"]
+    BC2["BookerClient"]
+    GPT -->|"HTTPS MCP"| CF
+    CF -->|"forward to :5051"| Srv
+    Claude -->|"HTTP MCP"| Srv
+    Srv -->|"same tool functions"| OpsM
+    OpsM -->|"BookerClient methods"| BC2
+  end
+
+  API["Restful Booker API<br/>restful-booker.herokuapp.com"]
+
+  BC1 -->|"HTTPS GET/POST/PUT/PATCH/DELETE<br/>POST /auth cookie token only on writes"| API
+  BC2 -->|"HTTPS GET/POST/PUT/PATCH/DELETE<br/>POST /auth cookie token only on writes"| API
+
+  classDef flask fill:#d6e8d8,stroke:#6a8f6e
+  classDef agent fill:#d9e2f3,stroke:#6b7ea8
+  classDef ops fill:#f3e4c8,stroke:#b08948
+  classDef client fill:#ead9f2,stroke:#8e6aa3
+  classDef api fill:#f4d6d0,stroke:#b06a60
+  classDef mcp fill:#cfe8ea,stroke:#5a8f93
+  classDef gpt fill:#e8dcc8,stroke:#9a8458
+  classDef tunnel fill:#e4e4e4,stroke:#888
+
+  class UI flask
+  class SDK agent
+  class OpsD,OpsM ops
+  class BC1,BC2 client
+  class API api
+  class Srv mcp
+  class GPT gpt
+  class CF tunnel
+  class Claude agent
+    </pre>
+  </div>
+  <script src="https://unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "neutral",
+      securityLevel: "loose",
+      flowchart: { htmlLabels: true, curve: "basis" },
+    });
+  </script>
+</body>
+</html>

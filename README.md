@@ -12,6 +12,15 @@ Python + Cursor SDK agent for Restful Booker bookings, with a Terminal CLI and o
 - `tests/` — test placeholder
 - `visualizations/` — architecture HTML diagrams
 
+## Architecture
+
+Two facades, one `BookerClient`. Flask never goes through MCP. MCP never goes through Flask.
+
+![Order-agent architecture](visualizations/architecture.png)
+
+- **UI path (no MCP):** Browser → Flask `:5050` → Cursor SDK agent → `BookerClient` → Restful Booker.
+- **MCP path (no Flask):** Claude/Cursor → `http://127.0.0.1:5051/mcp`. ChatGPT → Cloudflare public HTTPS `/mcp` → local `:5051`. Both reuse the same tools + `BookerClient`.
+
 ## Setup
 
 ```bash
