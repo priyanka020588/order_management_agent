@@ -13,7 +13,7 @@ from typing import Any
 from mcp.server import MCPServer
 
 from .booker_client import BookerClient
-from .logging_config import configure_logging, preview, redact
+from .logging_config import configure_logging, log_trace, new_trace_id, preview, redact
 from . import operations
 
 log = logging.getLogger(__name__)
@@ -59,8 +59,12 @@ def close_client() -> None:
 
 
 def _call(name: str, args: dict[str, Any], handler: Any) -> dict[str, Any]:
+    new_trace_id()
     log.info("[REQUEST] method=%s params=%s", name, preview(redact(args)))
-    return handler(get_client(), args)
+    log_trace("mcp_tool", method=name, params=redact(args))
+    result = handler(get_client(), args)
+    log_trace("mcp_result", method=name, result=redact(result))
+    return result
 
 
 @mcp.tool()

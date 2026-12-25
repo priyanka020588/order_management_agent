@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from .logging_config import configure_logging, preview, redact_body, redact_headers
+from .logging_config import configure_logging, log_trace, preview, redact_body, redact_headers
 
 DEFAULT_BASE_URL = "https://restful-booker.herokuapp.com"
 DEFAULT_USERNAME = "admin"
@@ -17,17 +17,40 @@ DEFAULT_PASSWORD = "password123"
 log = logging.getLogger(__name__)
 
 
+def _is_health_url(url: str) -> bool:
+    return url.rstrip("/").endswith("/ping")
+
+
 def _log_http_request(request: httpx.Request) -> None:
     method = request.method.upper()
+    url = str(request.url)
+    if _is_health_url(url):
+        return
     raw_body = request.content.decode("utf-8", errors="replace") if request.content else ""
     log.info(
         "[HTTP %s] url=%s params=%s body=%s headers=%s",
         method,
-        str(request.url),
+        url,
         preview(dict(request.url.params)),
         preview(redact_body(raw_body)),
         preview(redact_headers(request.headers)),
     )
+    if url.rstrip("/").endswith("/auth"):
+        log_trace(
+            "mcp_auth",
+            action="login",
+            method=method,
+            url=url,
+            body=redact_body(raw_body),
+        )
+    else:
+        log_trace(
+            "mcp_http",
+            direction="request",
+            method=method,
+            url=url,
+            body=redact_body(raw_body),
+        )
 
 
 def _log_http_response(response: httpx.Response) -> None:
@@ -37,12 +60,34 @@ def _log_http_response(response: httpx.Response) -> None:
         body = response.text
     except Exception as err:
         body = f"<unreadable:{err}>"
+    url = str(response.request.url)
+    if _is_health_url(url):
+        return
     log.info(
         "[RESPONSE] status=%s url=%s preview=%s",
         response.status_code,
-        str(response.request.url),
+        url,
         preview(body),
     )
+    if url.rstrip("/").endswith("/auth"):
+        log_trace(
+            "mcp_auth",
+            action="login_result",
+            method=response.request.method.upper(),
+            url=url,
+            status=response.status_code,
+            authenticated=response.status_code == 200,
+            preview=redact_body(body),
+        )
+    else:
+        log_trace(
+            "mcp_http",
+            direction="response",
+            method=response.request.method.upper(),
+            url=url,
+            status=response.status_code,
+            preview=redact_body(body),
+        )
 
 
 class BookerClient:

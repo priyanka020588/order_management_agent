@@ -15,7 +15,7 @@ from cursor_sdk import (
     LocalAgentOptions,
 )
 
-from .logging_config import configure_logging, preview
+from .logging_config import configure_logging, log_trace, new_trace_id, preview
 
 log = logging.getLogger(__name__)
 
@@ -60,15 +60,27 @@ def read_request() -> str | None:
 
 
 def run_turn(agent: Agent, text: str, include_instructions: bool) -> int:
+    new_trace_id()
     log.info("[REQUEST] method=run_turn prompt=%s", preview(text))
+    log_trace("user_token", token_present=False, token_type="none", token="none")
+    log_trace("user_prompt", prompt=text)
     message = f"{INSTRUCTIONS}\nUser request: {text}" if include_instructions else text
+    log_trace(
+        "agent_forward",
+        mcp_url=mcp_url(),
+        model=MODEL,
+        forwarded=f"User request: {text}" if include_instructions else text,
+    )
     result = agent.send(message).wait()
     if result.status == "error":
+        log_trace("user_response", ok=False, error=f"run failed: {result.id}")
         print(f"run failed: {result.id}", file=sys.stderr)
         return 2
     if result.status != "finished":
+        log_trace("user_response", ok=False, error=f"run ended with status {result.status}: {result.id}")
         print(f"run ended with status {result.status}: {result.id}", file=sys.stderr)
         return 2
+    log_trace("user_response", ok=True, displayed=result.result or "")
     print(result.result or "")
     return 0
 

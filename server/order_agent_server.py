@@ -14,7 +14,14 @@ from pathlib import Path
 from cursor_sdk import Agent, CursorAgentError
 from flask import Flask, jsonify, request, send_from_directory
 
-from order_agent.logging_config import configure_logging, preview, redact
+from order_agent.logging_config import (
+    configure_logging,
+    incoming_token_fields,
+    log_trace,
+    new_trace_id,
+    preview,
+    redact,
+)
 from order_agent.order_agent import INSTRUCTIONS, MODEL, agent_options, mcp_url
 
 log = logging.getLogger(__name__)
@@ -132,6 +139,17 @@ class OrderAgentSession:
                 if self._include_instructions
                 else prompt
             )
+            forwarded = (
+                f"User request: {prompt}"
+                if self._include_instructions
+                else prompt
+            )
+            log_trace(
+                "agent_forward",
+                mcp_url=mcp_url(),
+                model=MODEL,
+                forwarded=forwarded,
+            )
             result = self._agent.send(message).wait()
             self._include_instructions = False
 
@@ -175,17 +193,24 @@ def index():
 def chat():
     payload = request.get_json(silent=True) or {}
     prompt = str(payload.get("prompt") or "").strip()
+    new_trace_id()
+    log_trace("user_token", **incoming_token_fields(request.headers, payload))
     log.info("[REQUEST] method=chat prompt=%s", preview(prompt))
+    log_trace("user_prompt", path=request.path, prompt=prompt)
     if not prompt:
+        log_trace("user_response", ok=False, error="Enter a booking request.")
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
 
     try:
         text = SESSION.ask(prompt)
     except CursorAgentError as err:
+        log_trace("user_response", ok=False, error=err.message)
         return jsonify({"ok": False, "error": err.message}), 502
     except Exception as err:
+        log_trace("user_response", ok=False, error=str(err))
         return jsonify({"ok": False, "error": str(err)}), 500
 
+    log_trace("user_response", ok=True, displayed=text)
     return jsonify(
         {
             "ok": True,

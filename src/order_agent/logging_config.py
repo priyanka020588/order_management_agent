@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import sys
+import uuid
 from typing import Any, TextIO
 
 SECRET_KEYS = {
@@ -22,6 +24,8 @@ SECRET_KEYS = {
 MAX_PREVIEW = 500
 
 _CONFIGURED = False
+trace_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="-")
+_trace_log = logging.getLogger("order_agent.trace")
 
 
 class _FlushingStreamHandler(logging.StreamHandler):
@@ -87,6 +91,78 @@ def redact_headers(headers: Any) -> dict[str, str]:
         else:
             redacted[str(key)] = str(item)
     return redacted
+
+
+def new_trace_id() -> str:
+    trace_id = uuid.uuid4().hex[:12]
+    trace_id_var.set(trace_id)
+    return trace_id
+
+
+def set_trace_id(trace_id: str | None) -> str:
+    value = (trace_id or "").strip() or "-"
+    trace_id_var.set(value)
+    return value
+
+
+def current_trace_id() -> str:
+    return trace_id_var.get()
+
+
+def _logfmt_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return '""'
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    text = preview(value)
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def log_trace(stage: str, **fields: Any) -> None:
+    """One structured line per user-journey stage. Grafana panels filter on [TRACE]."""
+    parts = [f"[TRACE] stage={stage}", f"trace_id={current_trace_id()}"]
+    for key, item in fields.items():
+        if item is None:
+            continue
+        parts.append(f"{key}={_logfmt_value(item)}")
+    _trace_log.info(" ".join(parts))
+
+
+def incoming_token_fields(headers: Any, payload: Any = None) -> dict[str, Any]:
+    """Safe summary of whatever credential arrived with the user request."""
+    header_map = {str(key).lower(): str(item) for key, item in dict(headers or {}).items()}
+    auth = header_map.get("authorization", "").strip()
+    cookie = header_map.get("cookie", "").strip()
+    body_token = ""
+    if isinstance(payload, dict):
+        for key in ("token", "access_token", "api_key", "authorization"):
+            value = payload.get(key)
+            if value:
+                body_token = str(value)
+                break
+
+    if auth:
+        scheme, _, rest = auth.partition(" ")
+        token_type = scheme or "authorization"
+        present = bool(rest or scheme)
+    elif cookie:
+        token_type = "cookie"
+        present = True
+    elif body_token:
+        token_type = "body"
+        present = True
+    else:
+        token_type = "none"
+        present = False
+
+    return {
+        "token_present": present,
+        "token_type": token_type,
+        "token": "[REDACTED]" if present else "none",
+    }
 
 
 def redact_body(raw: str) -> Any:
