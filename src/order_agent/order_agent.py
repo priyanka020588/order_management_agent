@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
-"""Order management agent over the Restful Booker API."""
+"""Order management agent over the Restful Booker API via MCP."""
 
 from __future__ import annotations
 
 import logging
 import os
 import sys
-from typing import Any
 
 from cursor_sdk import (
     Agent,
+    AgentOptions,
     CursorAgentError,
-    CustomTool,
-    CustomToolContext,
+    HttpMcpServerConfig,
     LocalAgentOptions,
 )
 
-from .booker_client import BookerClient
 from .logging_config import configure_logging, preview
-from . import operations
 
 log = logging.getLogger(__name__)
 
 MODEL = "composer-2.5"
+DEFAULT_MCP_URL = "http://127.0.0.1:5051/mcp"
 
 INSTRUCTIONS = """You are an order management agent for the Restful Booker API.
 Treat each booking as an order.
@@ -37,60 +35,22 @@ Rules:
 - If a tool returns ok=false, report the error and the HTTP status. Do not claim success.
 """
 
-BOOKING_PROPERTIES = operations.BOOKING_PROPERTIES
+
+def mcp_url() -> str:
+    return os.environ.get("MCP_URL", DEFAULT_MCP_URL).strip() or DEFAULT_MCP_URL
 
 
-def build_tools(client: BookerClient) -> dict[str, CustomTool]:
-    def list_orders(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.list_orders(client, args)
-
-    def get_order(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.get_order(client, args)
-
-    def create_order(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.create_order(client, args)
-
-    def update_order(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.update_order(client, args)
-
-    def replace_order(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.replace_order(client, args)
-
-    def delete_order(args: dict[str, Any], context: CustomToolContext) -> dict[str, Any]:
-        return operations.delete_order(client, args)
-
-    return {
-        "list_orders": CustomTool(
-            description="List order IDs. Optional filters: firstname, lastname, checkin, checkout.",
-            input_schema=operations.LIST_ORDERS_SCHEMA,
-            execute=list_orders,
-        ),
-        "get_order": CustomTool(
-            description="Retrieve one order by booking ID.",
-            input_schema=operations.GET_DELETE_SCHEMA,
-            execute=get_order,
-        ),
-        "create_order": CustomTool(
-            description="Create a new order/booking.",
-            input_schema=operations.CREATE_ORDER_SCHEMA,
-            execute=create_order,
-        ),
-        "update_order": CustomTool(
-            description="Partially modify an existing order. Auth is handled automatically.",
-            input_schema=operations.UPDATE_ORDER_SCHEMA,
-            execute=update_order,
-        ),
-        "replace_order": CustomTool(
-            description="Replace an entire order. All booking fields are required. Auth is handled automatically.",
-            input_schema=operations.REPLACE_ORDER_SCHEMA,
-            execute=replace_order,
-        ),
-        "delete_order": CustomTool(
-            description="Delete an order by booking ID. Auth is handled automatically.",
-            input_schema=operations.GET_DELETE_SCHEMA,
-            execute=delete_order,
-        ),
-    }
+def agent_options(*, api_key: str, cwd: str) -> AgentOptions:
+    url = mcp_url()
+    log.info("[METHOD] agent mcp_url=%s", url)
+    return AgentOptions(
+        api_key=api_key,
+        model=MODEL,
+        local=LocalAgentOptions(cwd=cwd),
+        mcp_servers={
+            "order-agent": HttpMcpServerConfig(url=url, type="http"),
+        },
+    )
 
 
 def read_request() -> str | None:
@@ -151,16 +111,8 @@ def main() -> int:
     first_request = read_request()
 
     try:
-        with BookerClient() as client:
-            with Agent.create(
-                api_key=api_key,
-                model=MODEL,
-                local=LocalAgentOptions(
-                    cwd=os.getcwd(),
-                    custom_tools=build_tools(client),
-                ),
-            ) as agent:
-                return chat_loop(agent, first_request)
+        with Agent.create(agent_options(api_key=api_key, cwd=os.getcwd())) as agent:
+            return chat_loop(agent, first_request)
     except CursorAgentError as err:
         print(
             f"startup failed: {err.message}, retryable={err.is_retryable}",

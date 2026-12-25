@@ -11,12 +11,11 @@ import re
 import threading
 from pathlib import Path
 
-from cursor_sdk import Agent, CursorAgentError, LocalAgentOptions
+from cursor_sdk import Agent, CursorAgentError
 from flask import Flask, jsonify, request, send_from_directory
 
-from order_agent.booker_client import BookerClient
 from order_agent.logging_config import configure_logging, preview, redact
-from order_agent.order_agent import INSTRUCTIONS, MODEL, build_tools
+from order_agent.order_agent import INSTRUCTIONS, MODEL, agent_options, mcp_url
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +108,6 @@ def format_agent_response(text: str) -> str:
 class OrderAgentSession:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._client: BookerClient | None = None
         self._agent_cm = None
         self._agent: Agent | None = None
         self._include_instructions = True
@@ -119,16 +117,8 @@ class OrderAgentSession:
         if not api_key:
             raise RuntimeError("Set CURSOR_API_KEY in the environment or in .env.")
 
-        log.info("[METHOD] start model=%s", MODEL)
-        self._client = BookerClient()
-        self._agent_cm = Agent.create(
-            api_key=api_key,
-            model=MODEL,
-            local=LocalAgentOptions(
-                cwd=str(ROOT),
-                custom_tools=build_tools(self._client),
-            ),
-        )
+        log.info("[METHOD] start model=%s mcp_url=%s", MODEL, mcp_url())
+        self._agent_cm = Agent.create(agent_options(api_key=api_key, cwd=str(ROOT)))
         self._agent = self._agent_cm.__enter__()
 
     def ask(self, prompt: str) -> str:
@@ -156,9 +146,6 @@ class OrderAgentSession:
             self._agent_cm.__exit__(None, None, None)
             self._agent_cm = None
             self._agent = None
-        if self._client is not None:
-            self._client.close()
-            self._client = None
 
 
 SESSION = OrderAgentSession()
