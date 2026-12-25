@@ -80,6 +80,12 @@ Docker MCP alongside the existing UI container:
 docker compose up -d mcp
 ```
 
+Flask and MCP share the `order-agent` image (`order-agent:latest` by default). To keep a version of a build, tag it with the short git SHA:
+
+```bash
+IMAGE_TAG=$(git rev-parse --short HEAD) docker compose up -d --build flask mcp
+```
+
 MCP endpoint: `http://127.0.0.1:5051/mcp`. Flask stays at `http://127.0.0.1:5050`.
 
 Public MCP (ChatGPT): add `NGROK_AUTHTOKEN` to `.env`, then `docker compose up -d`. The free ngrok hostname is stable (`https://<assigned>.ngrok-free.dev/mcp`); see `docker compose logs -f tunnel`.
