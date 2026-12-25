@@ -19,7 +19,7 @@ Two facades, one `BookerClient`. Flask never goes through MCP. MCP never goes th
 ![Order-agent architecture](visualizations/architecture.png)
 
 - **UI path (no MCP):** Browser → Flask `:5050` → Cursor SDK agent → `BookerClient` → Restful Booker.
-- **MCP path (no Flask):** Claude/Cursor → `http://127.0.0.1:5051/mcp`. ChatGPT → Cloudflare public HTTPS `/mcp` → local `:5051`. Both reuse the same tools + `BookerClient`.
+- **MCP path (no Flask):** Claude/Cursor → `http://127.0.0.1:5051/mcp`. ChatGPT → ngrok public HTTPS `/mcp` → local `:5051`. Both reuse the same tools + `BookerClient`.
 
 ## Setup
 
@@ -81,3 +81,5 @@ docker compose up -d mcp
 ```
 
 MCP endpoint: `http://127.0.0.1:5051/mcp`. Flask stays at `http://127.0.0.1:5050`.
+
+Public MCP (ChatGPT): add `NGROK_AUTHTOKEN` to `.env`, then `docker compose up -d`. The free ngrok hostname is stable (`https://<assigned>.ngrok-free.dev/mcp`); see `docker compose logs -f tunnel`.

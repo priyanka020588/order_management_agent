@@ -1,9 +1,10 @@
 # Flask UI stays on 5050. MCP is a sibling service on 5051.
 # The UI agent calls MCP over the compose network (not localhost).
 #
-# MCP first, then Flask + Cloudflare quick tunnel:
-#   docker compose up -d
-# Public MCP URL is in: docker compose logs -f tunnel
+# MCP first, then Flask + ngrok (free static *.ngrok-free.dev):
+#   Put NGROK_AUTHTOKEN in .env, then: docker compose up -d
+# Public URL: docker compose logs -f tunnel
+# Optional: NGROK_URL=https://your-assigned-name.ngrok-free.dev
 
 services:
   flask:
@@ -39,8 +40,15 @@ services:
     command: ["python", "-m", "order_agent.mcp_server"]
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: ngrok/ngrok:latest
     container_name: order-agent-tunnel
-    command: tunnel --no-autoupdate --url http://mcp:5051
+    restart: unless-stopped
+    command:
+      - http
+      - http://mcp:5051
+      - --log=stdout
+      - --host-header=rewrite
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?set NGROK_AUTHTOKEN in .env}
     depends_on:
       - mcp
