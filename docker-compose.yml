@@ -9,7 +9,7 @@
 services:
   flask:
     build: .
-    image: order-agent
+    image: order-agent:${IMAGE_TAG:-latest}
     container_name: order-agent
     ports:
       - "5050:5050"
@@ -25,7 +25,7 @@ services:
 
   mcp:
     build: .
-    image: order-agent
+    image: order-agent:${IMAGE_TAG:-latest}
     container_name: order-agent-mcp
     ports:
       - "5051:5051"
