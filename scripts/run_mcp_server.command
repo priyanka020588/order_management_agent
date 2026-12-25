@@ -1,6 +1,6 @@
 #!/bin/bash
-# Double-click to start the order-agent MCP server over stdio.
-# For HTTP: MCP_TRANSPORT=streamable-http MCP_PORT=5051 ./scripts/run_mcp_server.command
+# Double-click to start the order-agent MCP server on streamable HTTP :5051.
+# Stdio (Cursor / Claude Desktop spawn): MCP_TRANSPORT=stdio ./scripts/run_mcp_server.command
 
 set -u
 
@@ -31,6 +31,11 @@ fi
 source "$PROJECT_ROOT/.venv/bin/activate"
 
 export PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
+export MCP_TRANSPORT="${MCP_TRANSPORT:-streamable-http}"
+export MCP_HOST="${MCP_HOST:-0.0.0.0}"
+export MCP_PORT="${MCP_PORT:-5051}"
+
+echo "Starting MCP server transport=${MCP_TRANSPORT} ${MCP_HOST}:${MCP_PORT}"
 python -m order_agent.mcp_server "$@"
 status=$?
 pause_and_exit "$status"

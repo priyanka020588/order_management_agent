@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Order agent: before vs after MCP hop</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+      background: #f6f5f1;
+      color: #1c1c1c;
+      padding: 28px 24px 48px;
+    }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+    .lede { color: #5c5c5c; font-size: 14px; margin: 0 0 20px; max-width: 80ch; }
+    .diagram {
+      background: #fff;
+      border: 1px solid #cfcbc3;
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Proposed switch: agent tools via MCP (not in-process BookerClient)</h1>
+  <p class="lede">
+    Same six operations: list_orders, get_order, create_order, update_order, replace_order, delete_order.
+    Writes (update / replace / delete) still authenticate inside BookerClient with POST /auth and a Cookie token.
+    operations.py, booker_client.py, and mcp_server.py stay as they are. This diagram is the proposed hop, not current code.
+  </p>
+
+  <div class="diagram">
+    <pre class="mermaid">
+flowchart TB
+  subgraph Before["BEFORE — current direct route, no MCP"]
+    direction LR
+    UIb["Flask UI / CLI<br/>prompt"]
+    SDKb["Cursor SDK Agent<br/>order_agent.py<br/>custom_tools = build_tools"]
+    Opsb["operations.py<br/>list get create<br/>update replace delete"]
+    BCb["BookerClient<br/>in-process"]
+    UIb -->|"Agent.send"| SDKb
+    SDKb -->|"Python execute()<br/>same process"| Opsb
+    Opsb -->|"import BookerClient"| BCb
+  end
+
+  subgraph After["AFTER — proposed MCP route"]
+    direction LR
+    UIa["Flask UI / CLI<br/>prompt"]
+    SDKa["Cursor SDK Agent<br/>order_agent.py<br/>mcp_servers HTTP"]
+    MCPc["MCP client<br/>streamable HTTP<br/>:5051/mcp"]
+    Srv["mcp_server.py<br/>@mcp.tool six ops"]
+    Opsa["operations.py<br/>unchanged six functions"]
+    BCa["BookerClient<br/>inside MCP process"]
+    UIa -->|"Agent.send"| SDKa
+    SDKa -->|"tool call over network"| MCPc
+    MCPc -->|"HTTP MCP"| Srv
+    Srv -->|"same handlers"| Opsa
+    Opsa -->|"BookerClient methods"| BCa
+  end
+
+  API["Restful Booker API<br/>GET/POST no auth · PATCH/PUT/DELETE need POST /auth cookie token"]
+
+  BCb -->|"HTTPS"| API
+  BCa -->|"HTTPS"| API
+
+  classDef flask fill:#d6e8d8,stroke:#6a8f6e
+  classDef agent fill:#d9e2f3,stroke:#6b7ea8
+  classDef mcp fill:#cfe8ea,stroke:#5a8f93
+  classDef ops fill:#f3e4c8,stroke:#b08948
+  classDef client fill:#ead9f2,stroke:#8e6aa3
+  classDef api fill:#f4d6d0,stroke:#b06a60
+
+  class UIb,UIa flask
+  class SDKb,SDKa agent
+  class MCPc,Srv mcp
+  class Opsb,Opsa ops
+  class BCb,BCa client
+  class API api
+    </pre>
+  </div>
+
+  <script src="https://unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "neutral",
+      securityLevel: "loose",
+      flowchart: { htmlLabels: true, curve: "basis" },
+    });
+  </script>
+</body>
+</html>

@@ -11,12 +11,18 @@ import re
 import threading
 from pathlib import Path
 
-from cursor_sdk import Agent, CursorAgentError, LocalAgentOptions
+from cursor_sdk import Agent, CursorAgentError
 from flask import Flask, jsonify, request, send_from_directory
 
-from order_agent.booker_client import BookerClient
-from order_agent.logging_config import configure_logging, preview, redact
-from order_agent.order_agent import INSTRUCTIONS, MODEL, build_tools
+from order_agent.logging_config import (
+    configure_logging,
+    incoming_token_fields,
+    log_trace,
+    new_trace_id,
+    preview,
+    redact,
+)
+from order_agent.order_agent import INSTRUCTIONS, MODEL, agent_options, mcp_url
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +115,6 @@ def format_agent_response(text: str) -> str:
 class OrderAgentSession:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._client: BookerClient | None = None
         self._agent_cm = None
         self._agent: Agent | None = None
         self._include_instructions = True
@@ -119,16 +124,8 @@ class OrderAgentSession:
         if not api_key:
             raise RuntimeError("Set CURSOR_API_KEY in the environment or in .env.")
 
-        log.info("[METHOD] start model=%s", MODEL)
-        self._client = BookerClient()
-        self._agent_cm = Agent.create(
-            api_key=api_key,
-            model=MODEL,
-            local=LocalAgentOptions(
-                cwd=str(ROOT),
-                custom_tools=build_tools(self._client),
-            ),
-        )
+        log.info("[METHOD] start model=%s mcp_url=%s", MODEL, mcp_url())
+        self._agent_cm = Agent.create(agent_options(api_key=api_key, cwd=str(ROOT)))
         self._agent = self._agent_cm.__enter__()
 
     def ask(self, prompt: str) -> str:
@@ -141,6 +138,17 @@ class OrderAgentSession:
                 f"{INSTRUCTIONS}\nUser request: {prompt}"
                 if self._include_instructions
                 else prompt
+            )
+            forwarded = (
+                f"User request: {prompt}"
+                if self._include_instructions
+                else prompt
+            )
+            log_trace(
+                "agent_forward",
+                mcp_url=mcp_url(),
+                model=MODEL,
+                forwarded=forwarded,
             )
             result = self._agent.send(message).wait()
             self._include_instructions = False
@@ -156,9 +164,6 @@ class OrderAgentSession:
             self._agent_cm.__exit__(None, None, None)
             self._agent_cm = None
             self._agent = None
-        if self._client is not None:
-            self._client.close()
-            self._client = None
 
 
 SESSION = OrderAgentSession()
@@ -188,17 +193,24 @@ def index():
 def chat():
     payload = request.get_json(silent=True) or {}
     prompt = str(payload.get("prompt") or "").strip()
+    new_trace_id()
+    log_trace("user_token", **incoming_token_fields(request.headers, payload))
     log.info("[REQUEST] method=chat prompt=%s", preview(prompt))
+    log_trace("user_prompt", path=request.path, prompt=prompt)
     if not prompt:
+        log_trace("user_response", ok=False, error="Enter a booking request.")
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
 
     try:
         text = SESSION.ask(prompt)
     except CursorAgentError as err:
+        log_trace("user_response", ok=False, error=err.message)
         return jsonify({"ok": False, "error": err.message}), 502
     except Exception as err:
+        log_trace("user_response", ok=False, error=str(err))
         return jsonify({"ok": False, "error": str(err)}), 500
 
+    log_trace("user_response", ok=True, displayed=text)
     return jsonify(
         {
             "ok": True,

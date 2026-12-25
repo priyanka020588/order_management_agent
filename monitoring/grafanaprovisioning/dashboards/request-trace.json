@@ -1,0 +1,235 @@
+{
+  "annotations": { "list": [] },
+  "description": "End-to-end user journey from token and prompt through MCP and back. Only [TRACE] lines from the request-path containers; health, startup, and debug logs are excluded.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "code": { "language": "markdown", "showLineNumbers": false, "showMiniMap": false },
+        "content": "**Request trace** — Flask (`order-agent`) and MCP (`order-agent-mcp`) only. Panels read `[TRACE]` logfmt lines (not health checks, Werkzeug, startup, or monitoring). Narrow with **trace_id** (from a timeline row) and the time picker.",
+        "mode": "markdown"
+      },
+      "title": "",
+      "transparent": true,
+      "type": "text"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Every journey stage in time order so one request can be followed top to bottom.",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["stage", "trace_id", "prompt", "forwarded", "method", "token", "displayed"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | line_format \"{{.stage}} trace={{.trace_id}} {{.prompt}}{{.forwarded}}{{.method}}{{.action}}{{.displayed}}{{.error}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "Timeline — one request, top to bottom",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Credential that arrived with the user request (redacted). Empty token_type=none is normal for the local UI.",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 13 },
+      "id": 3,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "trace_id", "token_type", "token_present", "token"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | stage=\"user_token\" | line_format \"token_type={{.token_type}} present={{.token_present}} token={{.token}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "1. Token the user sent",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "The prompt text the user submitted.",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 20 },
+      "id": 4,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "trace_id", "prompt"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | stage=\"user_prompt\" | line_format \"{{.prompt}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "2. Prompt the user sent",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "What the order agent forwarded to the MCP server (user request, model, MCP URL).",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 27 },
+      "id": 5,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "trace_id", "mcp_url", "model", "forwarded"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | stage=\"agent_forward\" | line_format \"{{.model}} → {{.mcp_url}}  {{.forwarded}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "3. Agent processed and forwarded to MCP",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "MCP tool calls, Restful Booker login (/auth), HTTP to the booking API, and tool results. Ping/health is not logged here.",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 34 },
+      "id": 6,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "stage", "method", "action", "url", "status", "authenticated", "params", "result", "preview"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | stage=~\"mcp_.*\" | line_format \"{{.stage}} {{.method}} {{.action}} {{.url}} {{.status}} {{.params}}{{.result}}{{.preview}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "4. MCP server (tools, login/auth, HTTP)",
+      "type": "logs"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Text returned to the user (UI JSON text / CLI print).",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 44 },
+      "id": 7,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "trace_id", "ok", "displayed", "error"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Ascending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | trace_id=~\"$trace_id\" | stage=\"user_response\" | line_format \"ok={{.ok}} {{.displayed}}{{.error}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "5. Returned / displayed to the user",
+      "type": "logs"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["loki", "trace", "mcp", "order-agent"],
+  "templating": {
+    "list": [
+      {
+        "allValue": "order-agent|order-agent-mcp",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "datasource": { "type": "loki", "uid": "loki" },
+        "definition": "label_values({container=~\"order-agent|order-agent-mcp\"}, container)",
+        "includeAll": true,
+        "label": "container",
+        "multi": true,
+        "name": "container",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values({container=~\"order-agent|order-agent-mcp\"}, container)",
+          "refId": "LokiVariableQueryEditor"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": { "selected": false, "text": ".+", "value": ".+" },
+        "label": "trace_id",
+        "name": "trace_id",
+        "options": [
+          { "selected": true, "text": ".+", "value": ".+" }
+        ],
+        "query": ".+",
+        "skipUrlSync": false,
+        "type": "textbox"
+      },
+      {
+        "current": { "selected": false, "text": ".+", "value": ".+" },
+        "label": "search",
+        "name": "search",
+        "options": [
+          { "selected": true, "text": ".+", "value": ".+" }
+        ],
+        "query": ".+",
+        "skipUrlSync": false,
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "Request Trace",
+  "uid": "request-trace",
+  "version": 1
+}

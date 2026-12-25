@@ -1,10 +1,10 @@
 # Flask UI stays on 5050. MCP is a sibling service on 5051.
-# Existing `docker run --name order-agent -p 5050:5050` still works without compose.
+# The UI agent calls MCP over the compose network (not localhost).
 #
-# UI only (leave a already-running order-agent container alone):
-#   docker compose up -d mcp
-# Both:
-#   docker compose up -d
+# MCP first, then Flask + ngrok (free static *.ngrok-free.dev):
+#   Put NGROK_AUTHTOKEN in .env, then: docker compose up -d
+# Public URL: docker compose logs -f tunnel
+# Optional: NGROK_URL=https://your-assigned-name.ngrok-free.dev
 
 services:
   flask:
@@ -18,6 +18,9 @@ services:
     environment:
       PYTHONPATH: src
       PYTHONUNBUFFERED: "1"
+      MCP_URL: http://mcp:5051/mcp
+    depends_on:
+      - mcp
     command: ["python", "server/order_agent_server.py"]
 
   mcp:
@@ -35,3 +38,17 @@ services:
       MCP_HOST: "0.0.0.0"
       MCP_PORT: "5051"
     command: ["python", "-m", "order_agent.mcp_server"]
+
+  tunnel:
+    image: ngrok/ngrok:latest
+    container_name: order-agent-tunnel
+    restart: unless-stopped
+    command:
+      - http
+      - http://mcp:5051
+      - --log=stdout
+      - --host-header=rewrite
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:?set NGROK_AUTHTOKEN in .env}
+    depends_on:
+      - mcp
