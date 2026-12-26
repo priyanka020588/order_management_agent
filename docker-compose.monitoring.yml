@@ -1,5 +1,6 @@
-# Grafana monitoring stack (separate from the order-agent app compose).
-# Start later with:
+# Monitoring + Jenkins only. Does not build, start, or deploy flask/mcp/order-agent.
+# App CI lives in Jenkinsfile and runs inside the jenkins container from git.
+# Start with:
 #   docker compose -f docker-compose.monitoring.yml up -d
 
 name: order-agent-monitoring
@@ -45,8 +46,7 @@ services:
     image: gcr.io/cadvisor/cadvisor:latest
     container_name: order-agent-cadvisor
     privileged: true
-    ports:
-      - "8080:8080"
+    # Jenkins uses host 8090. Prometheus scrapes cadvisor:8080 on the compose network.
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
@@ -77,7 +77,32 @@ services:
       - loki
     restart: unless-stopped
 
+  jenkins:
+    build:
+      context: ./monitoring/jenkins
+    image: order-agent-jenkins:lts-docker
+    user: "1000:0"
+    container_name: order-agent-jenkins
+    ports:
+      - "8090:8080"
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./monitoring/jenkins/init.groovy.d:/var/jenkins_home/init.groovy.d:ro
+    restart: unless-stopped
+
+  # Quick tunnel for GitHub → Jenkins. Hostname changes whenever this container is recreated.
+  # Re-point the GitHub webhook after a recreate, or use a named Cloudflare tunnel for a fixed URL.
+  jenkins-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: order-agent-jenkins-tunnel
+    command: tunnel --no-autoupdate --url http://jenkins:8080
+    depends_on:
+      - jenkins
+    restart: unless-stopped
+
 volumes:
   prometheus-data:
   loki-data:
   grafana-data:
+  jenkins-data:
