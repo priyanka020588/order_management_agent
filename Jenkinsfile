@@ -34,11 +34,12 @@ pipeline {
         sh '''
           set -e
           docker run --rm \
+            --volumes-from order-agent-jenkins \
             -u "$(id -u):$(id -g)" \
             -e HOME=/tmp \
             -e PYTHONUSERBASE=/tmp/py \
-            -e PATH="/tmp/py/bin:$PATH" \
-            -v "$PWD":/app -w /app \
+            -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
+            -w "$PWD" \
             python:3.12-slim \
             bash -c "pip install -q --user -r requirements.txt pytest pytest-cov && \
               PYTHONPATH=src:. python3 -m pytest tests/ \
