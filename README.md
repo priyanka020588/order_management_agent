@@ -9,7 +9,7 @@ Python + Cursor SDK agent for Restful Booker bookings, with a Terminal CLI and o
 - `ui/` — static frontend (`order_agent_ui.html`)
 - `config/` — `/.env.example` template
 - `scripts/` — `run_order_agent.command` macOS launcher
-- `tests/` — test placeholder
+- `tests/` — pytest unit tests (see [TEST_PLAN.md](TEST_PLAN.md))
 - `visualizations/` — architecture HTML diagrams
 
 ## Architecture
@@ -89,6 +89,10 @@ IMAGE_TAG=$(git rev-parse --short HEAD) docker compose up -d --build flask mcp
 MCP endpoint: `http://127.0.0.1:5051/mcp`. Flask stays at `http://127.0.0.1:5050`.
 
 Public MCP (ChatGPT): add `NGROK_AUTHTOKEN` to `.env`, then `docker compose up -d`. The free ngrok hostname is stable (`https://<assigned>.ngrok-free.dev/mcp`); see `docker compose logs -f tunnel`.
+
+## Unit Tests
+
+26 pytest tests across 4 files, 60% coverage. Run: `PYTHONPATH=src:. python3 -m pytest tests/ -v`. Detailed testing docs — mocking styles, coverage breakdown, uncovered areas — see [TEST_PLAN.md](TEST_PLAN.md).
 
 ## Jenkins CI
 

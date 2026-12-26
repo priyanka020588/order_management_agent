@@ -26,6 +26,14 @@ import org.jenkinsci.plugins.workflow.job.properties.PipelineTriggersJobProperty
 import org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject
 
 def jenkins = Jenkins.instance
+
+def htmlPublisher = jenkins.pluginManager.getPlugin('htmlpublisher')
+if (htmlPublisher == null) {
+  println 'htmlpublisher plugin missing — Coverage Report will not appear until the Jenkins image is rebuilt with plugins.txt'
+} else {
+  println "htmlpublisher plugin present (${htmlPublisher.getVersion()}) — Coverage Report published on each build"
+}
+
 def secretsDir = new File(jenkins.rootDir, 'secrets')
 secretsDir.mkdirs()
 

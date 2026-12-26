@@ -33,14 +33,19 @@ pipeline {
       steps {
         sh '''
           set -e
-          if find tests -name 'test_*.py' -o -name '*_test.py' 2>/dev/null | grep -q .; then
-            docker run --rm \
-              -v "$PWD":/app -w /app \
-              python:3.12-slim \
-              bash -c "pip install -q -r requirements.txt pytest && PYTHONPATH=src pytest tests/ -q"
-          else
-            echo "No tests in tests/; skipping"
-          fi
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PYTHONUSERBASE=/tmp/py \
+            -e PATH="/tmp/py/bin:$PATH" \
+            -v "$PWD":/app -w /app \
+            python:3.12-slim \
+            bash -c "pip install -q --user -r requirements.txt pytest pytest-cov && \
+              PYTHONPATH=src:. python3 -m pytest tests/ \
+                --cov=order_agent --cov=server \
+                --cov-branch \
+                --cov-report=term-missing \
+                --cov-report=html:htmlcov"
         '''
       }
     }
@@ -71,6 +76,14 @@ pipeline {
       echo "FAILURE: branch=${env.BRANCH_NAME} IMAGE_TAG=${env.IMAGE_TAG}"
     }
     always {
+      publishHTML(target: [
+        allowMissing: false,
+        alwaysLinkToLastBuild: true,
+        keepAll: true,
+        reportDir: 'htmlcov',
+        reportFiles: 'index.html',
+        reportName: 'Coverage Report'
+      ])
       echo "Finished ${env.JOB_NAME} #${env.BUILD_NUMBER} result=${currentBuild.currentResult}"
     }
   }
