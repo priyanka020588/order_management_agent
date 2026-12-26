@@ -2,19 +2,18 @@ import com.cloudbees.plugins.credentials.CredentialsScope
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider
 import com.cloudbees.plugins.credentials.domains.Domain
 import hudson.model.User
+import hudson.model.Item
 import hudson.util.Secret
+import jenkins.branch.BranchSource
 import jenkins.model.Jenkins
 import jenkins.security.ApiTokenProperty
 import org.jenkinsci.plugins.github.config.GitHubPluginConfig
 import org.jenkinsci.plugins.github.config.HookSecretConfig
+import org.jenkinsci.plugins.github_branch_source.BranchDiscoveryTrait
+import org.jenkinsci.plugins.github_branch_source.GitHubSCMSource
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl
-import org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition
 import org.jenkinsci.plugins.workflow.job.WorkflowJob
-import org.jenkinsci.plugins.workflow.job.properties.PipelineTriggersJobProperty
-import hudson.plugins.git.BranchSpec
-import hudson.plugins.git.GitSCM
-import hudson.plugins.git.UserRemoteConfig
-import com.cloudbees.jenkins.GitHubPushTrigger
+import org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject
 
 def jenkins = Jenkins.instance
 def secretsDir = new File(jenkins.rootDir, 'secrets')
@@ -60,25 +59,25 @@ try {
   println "GitHub hook secret not applied: ${e.message}"
 }
 
-def jobName = 'order-agent-ci'
-if (jenkins.getItem(jobName) == null) {
-  def repo = 'https://github.com/priyanka020588/order_management_agent.git'
-  def scm = new GitSCM(
-    [new UserRemoteConfig(repo, '', '', '')],
-    [new BranchSpec('*/master')],
-    false,
-    [],
-    null,
-    null,
-    []
-  )
-  def job = jenkins.createProject(WorkflowJob, jobName)
-  def definition = new CpsScmFlowDefinition(scm, 'Jenkinsfile')
-  definition.lightweight = true
-  job.definition = definition
-  job.addProperty(new PipelineTriggersJobProperty([new GitHubPushTrigger()]))
-  job.save()
-  println "Created job ${jobName}"
+def old = jenkins.getItem('order-agent-ci')
+if (old instanceof WorkflowJob && !old.isDisabled()) {
+  old.setDisabled(true)
+  old.save()
+  println 'Disabled job order-agent-ci'
+}
+
+def mbName = 'order-agent-ci-multibranch'
+if (jenkins.getItem(mbName) == null) {
+  def mp = jenkins.createProject(WorkflowMultiBranchProject, mbName)
+  def source = new GitHubSCMSource('priyanka020588', 'order_management_agent')
+  def creds = store.getCredentials(domain).find { it.id == 'github-token' }
+  if (creds != null) {
+    source.setCredentialsId('github-token')
+  }
+  source.setTraits([new BranchDiscoveryTrait(3)])
+  mp.getSourcesList().add(new BranchSource(source))
+  mp.save()
+  println "Created job ${mbName}"
 }
 
 jenkins.save()

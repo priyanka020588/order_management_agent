@@ -1,24 +1,17 @@
 pipeline {
   agent any
 
-  triggers {
-    githubPush()
-  }
-
   options {
     timestamps()
   }
 
   stages {
     stage('Checkout') {
-      when {
-        branch 'master'
-      }
       steps {
         checkout scm
         script {
           env.IMAGE_TAG = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim()
-          echo "IMAGE_TAG=${env.IMAGE_TAG}"
+          echo "BRANCH_NAME=${env.BRANCH_NAME} IMAGE_TAG=${env.IMAGE_TAG}"
         }
       }
     }
@@ -41,9 +34,6 @@ pipeline {
     }
 
     stage('Test') {
-      when {
-        branch 'master'
-      }
       steps {
         sh '''
           set -e
@@ -60,26 +50,29 @@ pipeline {
     }
 
     stage('Verify') {
-      when {
-        branch 'master'
-      }
       steps {
-        sh '''
-          set -e
-          IMAGE_TAG=$(git rev-parse --short HEAD)
-          docker image inspect "order-agent:${IMAGE_TAG}"
-          docker image ls "order-agent:${IMAGE_TAG}"
-        '''
+        script {
+          if (env.BRANCH_NAME == 'master') {
+            sh '''
+              set -e
+              IMAGE_TAG=$(git rev-parse --short HEAD)
+              docker image inspect "order-agent:${IMAGE_TAG}"
+              docker image ls "order-agent:${IMAGE_TAG}"
+            '''
+          } else {
+            echo "Skipping image inspect/tag verify on branch ${env.BRANCH_NAME}"
+          }
+        }
       }
     }
   }
 
   post {
     success {
-      echo "SUCCESS: order-agent:${env.IMAGE_TAG} built and verified"
+      echo "SUCCESS: branch=${env.BRANCH_NAME} order-agent:${env.IMAGE_TAG}"
     }
     failure {
-      echo "FAILURE: pipeline failed for IMAGE_TAG=${env.IMAGE_TAG}"
+      echo "FAILURE: branch=${env.BRANCH_NAME} IMAGE_TAG=${env.IMAGE_TAG}"
     }
     always {
       echo "Finished ${env.JOB_NAME} #${env.BUILD_NUMBER} result=${currentBuild.currentResult}"
