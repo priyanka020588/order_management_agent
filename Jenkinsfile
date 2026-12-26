@@ -24,7 +24,7 @@ pipeline {
         sh '''
           set -e
           IMAGE_TAG=$(git rev-parse --short HEAD)
-          docker build -t "order-agent:${IMAGE_TAG}" -f Dockerfile .
+          docker build -t "order-agent:${IMAGE_TAG}" -t order-agent:latest -f Dockerfile .
         '''
       }
     }
