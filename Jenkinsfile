@@ -23,12 +23,8 @@ pipeline {
       steps {
         sh '''
           set -e
-          if [ ! -f .env ]; then
-            cp config/.env.example .env
-          fi
           IMAGE_TAG=$(git rev-parse --short HEAD)
-          export IMAGE_TAG
-          docker compose -f docker-compose.yml build flask mcp
+          docker build -t "order-agent:${IMAGE_TAG}" -f Dockerfile .
         '''
       }
     }
