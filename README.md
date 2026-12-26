@@ -92,7 +92,15 @@ Public MCP (ChatGPT): add `NGROK_AUTHTOKEN` to `.env`, then `docker compose up -
 
 ## Unit Tests
 
-26 pytest tests across 4 files, 60% coverage. Run: `PYTHONPATH=src:. python3 -m pytest tests/ -v`. Detailed testing docs — mocking styles, coverage breakdown, uncovered areas — see [TEST_PLAN.md](TEST_PLAN.md).
+There are 26 tests across 4 files. About 60% of the code is covered today.
+
+To run them:
+
+```bash
+PYTHONPATH=src:. python3 -m pytest tests/ -v
+```
+
+How we fake outside systems, how we measure coverage, and what is still untested — see [TEST_PLAN.md](TEST_PLAN.md).
 
 ## Jenkins CI
 

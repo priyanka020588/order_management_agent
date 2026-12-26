@@ -16,11 +16,11 @@
 
 ## Phase Descriptions
 
-- **Unit Testing** — Verify individual modules (order agent logic, MCP tool handlers, Flask routes, Booker client methods) in isolation with mocked dependencies.
-- **Integration Testing** — Validate interactions between connected services: agent ↔ MCP server, Flask server ↔ database, Booker client ↔ external APIs, and Jenkins pipeline stages.
-- **End-to-End Testing** — Execute complete order workflows from Booker client request through the agent, MCP server, and Flask server, confirming correct end-state in a Docker Compose environment.
-- **Agent Evaluation Testing** — Assess the order agent's reasoning quality, tool-selection accuracy, and response correctness against curated scenario benchmarks.
-- **Non-Functional / Performance Testing** — Measure throughput, latency, resource usage, and stability under sustained and peak load across the full stack.
+- **Unit Testing** — Check each module on its own (order agent logic, MCP tool handlers, Flask routes, Booker client methods). Outside systems are faked.
+- **Integration Testing** — Check that connected services work together: agent and MCP server, Flask server and database, Booker client and external APIs, and Jenkins pipeline stages.
+- **End-to-End Testing** — Run a full order from the Booker client through the agent, MCP server, and Flask server. Confirm the final state in a Docker Compose environment.
+- **Agent Evaluation Testing** — Score the order agent's reasoning, tool choice, and answers against a set of known scenarios.
+- **Non-Functional / Performance Testing** — Measure speed, load, resource use, and stability under both normal and peak traffic.
 
 ---
 
@@ -28,28 +28,28 @@
 
 ![Unit Testing at a Glance — Mock → Test → Measure → Gate](./test-phases.png)
 
-> **Ek nazar mein poora unit-testing story:** Mock layer sab external dependencies fake karta hai → Test files us mock ke upar assertions chalate hain → Coverage measure karta hai kitna code touch hua → CI pipeline har push pe gate lagata hai.
+> **The unit-testing story in one look:** The mock layer fakes every outside system → test files assert on top of those fakes → coverage measures how much code was touched → the CI pipeline gates every push.
 
-- **Mock Layer** — `patch()`, `patch.object()`, `MockTransport`, aur `MagicMock` se sab external calls fake — koi real network, LLM, ya database nahi lagta
-- **Test Files** — 26 tests across 4 files: booker client (4), MCP server (12), order agent (4), Flask server (6) — sab plain functions, descriptive names
-- **Coverage** — 60% overall, branch-aware measurement via `pytest-cov` — operations.py 94% tak, MCP server 52%
-- **CI Pipeline** — Jenkins Docker mein pytest chalata hai, `--cov-fail-under` gate lagta hai, branch coverage enforced
+- **Mock Layer** — `patch()`, `patch.object()`, `MockTransport`, and `MagicMock` fake all outside calls. No real network, language model, or database.
+- **Test Files** — 26 tests across 4 files: booker client (4), MCP server (12), order agent (4), Flask server (6). All plain functions with clear names.
+- **Coverage** — 60% overall, measured with branch coverage via `pytest-cov`. `operations.py` is at 94%. The MCP server is at 52%.
+- **CI Pipeline** — Jenkins runs the tests in Docker. A coverage floor can fail the build. Branch coverage is required.
 
 ---
 
 ## Unit Testing — Detail
 
-`tests/` mein 26 pytest-based unit tests hain across 4 test files. Sab pass hote hain. Readability pass ke baad classes hata diye — ab sab plain functions hain descriptive names ke saath. Assertions unchanged hain.
+There are 26 pytest unit tests in `tests/`, across 4 files. They all pass. After a readability pass we dropped test classes. They are now plain functions with descriptive names. What they assert did not change.
 
-### Tests run kaise karein
+### How to run the tests
 
 ```bash
 PYTHONPATH=src:. python3 -m pytest tests/ -v
 ```
 
-### Test files aur unka scope
+### Test files and what they cover
 
-| File | Tests | Kya cover karta hai |
+| File | Tests | What it covers |
 | --- | --- | --- |
 | `test_booker_client.py` | 4 | HTTP result parsing, auth gating, timeout propagation |
 | `test_mcp_server.py` | 12 | Operations validation + MCP tool layer dispatch, get_client lifecycle |
@@ -58,11 +58,11 @@ PYTHONPATH=src:. python3 -m pytest tests/ -v
 
 ### Mocking approach
 
-Hum teen tarike se mock karte hain:
+We fake outside systems in three ways:
 
-**1. `patch()` — poora function/class replace karo MagicMock se:**
+**1. `patch()` — replace a whole function or class with a MagicMock:**
 
-Jab aapko ek module-level object (jaise global `SESSION`) ko fake karna ho:
+Use this when you need to fake a module-level object (for example the global `SESSION`):
 
 ```python
 from unittest.mock import patch
@@ -72,9 +72,9 @@ with patch("server.order_agent_server.SESSION") as mock_session:
     resp = client.post("/api/chat", json={"prompt": "Create a booking"})
 ```
 
-**2. `patch.object()` — kisi instance ka specific attribute replace karo:**
+**2. `patch.object()` — replace one attribute on a module or instance:**
 
-Jab aapko ek module ka ek function patch karna ho bina poora module replace kiye:
+Use this when you only need to swap one function, not the whole module:
 
 ```python
 from unittest.mock import patch
@@ -84,9 +84,9 @@ with patch.object(mcp_server, "get_client", return_value=mock_booker):
     result = mcp_server.list_orders(firstname="Alice")
 ```
 
-**3. Mock transport constructor mein inject karo — dependency injection style:**
+**3. Inject a fake in the constructor — dependency injection:**
 
-Jab class ka constructor accept karta hai dependency, toh directly inject karo. Humne httpx `MockTransport` aise use kiya:
+If the class already accepts its dependency, pass the fake in. We used httpx `MockTransport` this way:
 
 ```python
 c = BookerClient(base_url="http://test", username="u", password="p")
@@ -95,7 +95,7 @@ c._http = httpx.Client(base_url="http://test",
 result = c.list_bookings()
 ```
 
-Aur operations tests mein `MagicMock()` directly as the client pass karte hain:
+In the operations tests we pass a `MagicMock()` straight in as the client:
 
 ```python
 client = MagicMock()
@@ -108,9 +108,9 @@ client.patch_booking.assert_called_once()
 
 ## Code Coverage
 
-### Coverage kaise measure karein
+### How to measure coverage
 
-`pytest-cov` plugin use karo:
+Use the `pytest-cov` plugin:
 
 ```bash
 PYTHONPATH=src:. python3 -m pytest tests/ \
@@ -121,7 +121,7 @@ PYTHONPATH=src:. python3 -m pytest tests/ \
 
 ### Line coverage vs Branch coverage
 
-**Line coverage** = kitni lines execute huin during tests. **Branch coverage** = har if/else ka dono path (true aur false) test hua ya nahi. Agar aapka code `if x: do_a() else: do_b()` hai aur tests sirf `x=True` case chalate hain, toh line coverage accha lag sakta hai lekin branch coverage catch karega ki `else` path kabhi test nahi hua. Branch coverage zyada honest metric hai.
+**Line coverage** counts how many lines ran during tests. **Branch coverage** also checks that every if/else was taken both ways (true and false). If the code is `if x: do_a() else: do_b()` and tests only use `x=True`, line coverage can look fine while branch coverage shows the `else` path was never tested. Branch coverage is the more honest metric.
 
 ### Current coverage — 60% overall (617 statements, 221 missed)
 
@@ -135,9 +135,29 @@ PYTHONPATH=src:. python3 -m pytest tests/ \
 | `order_agent.py` | 76 | 38 | 18 | 3 | **46%** | `chat_loop` interactive mode, `Agent.create` context manager, `mcp_url()` |
 | `__init__.py` | 1 | 0 | 0 | 0 | **100%** | — |
 
-### Coverage badhane ke liye next steps
+### Jenkins CI — what happens on each build
 
-- `booker_client.py`: get/create/replace/delete methods ke liye mock transport tests add karo
-- `order_agent.py`: `chat_loop` ko mock stdin + mock Agent se test karo
-- `mcp_server.py`: update_order ke remaining None-check branches cover karo
-- `order_agent_server.py`: regex formatting functions aur session lifecycle ke tests
+When new code is pushed, Jenkins starts a build. The Test step runs every unit test automatically. It also records how much of the code those tests actually touched. Tests are never skipped.
+
+The machine runs this checklist (the same coverage command we use locally, plus a readable report):
+
+```bash
+PYTHONPATH=src:. python -m pytest tests/ \
+    --cov=order_agent --cov=server \
+    --cov-branch \
+    --cov-report=term-missing \
+    --cov-report=html:htmlcov
+```
+
+After the tests, a **Coverage Report** link appears on the build page. Anyone on the team can open it and see how much of the code is tested, file by file. That report only shows up once Jenkins has the coverage-report tool installed; the Jenkins image was rebuilt so this works.
+
+Earlier, tests failed because the test environment could not see the project files (including the list of dependencies). The test environment now shares the right files with Jenkins, so the test command finds what it needs.
+
+If any test fails, the build is marked **failed**. Broken code does not move forward.
+
+### Next steps to raise coverage
+
+- `booker_client.py`: add mock-transport tests for the get, create, replace, and delete methods
+- `order_agent.py`: test `chat_loop` with fake input and a fake Agent
+- `mcp_server.py`: cover the remaining `update_order` branches where optional fields are left out
+- `order_agent_server.py`: tests for the text-formatting helpers and session start/stop
