@@ -1,8 +1,16 @@
 import com.cloudbees.plugins.credentials.CredentialsScope
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider
 import com.cloudbees.plugins.credentials.domains.Domain
+import hudson.model.ParametersDefinitionProperty
+import hudson.model.StringParameterDefinition
 import hudson.model.User
 import hudson.model.Item
+import hudson.plugins.git.BranchSpec
+import hudson.plugins.git.GitSCM
+import hudson.plugins.git.SubmoduleConfig
+import hudson.plugins.git.UserRemoteConfig
+import hudson.plugins.git.extensions.GitSCMExtension
+import hudson.triggers.TimerTrigger
 import hudson.util.Secret
 import jenkins.branch.BranchSource
 import jenkins.model.Jenkins
@@ -12,7 +20,9 @@ import org.jenkinsci.plugins.github.config.HookSecretConfig
 import org.jenkinsci.plugins.github_branch_source.BranchDiscoveryTrait
 import org.jenkinsci.plugins.github_branch_source.GitHubSCMSource
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl
+import org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition
 import org.jenkinsci.plugins.workflow.job.WorkflowJob
+import org.jenkinsci.plugins.workflow.job.properties.PipelineTriggersJobProperty
 import org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject
 
 def jenkins = Jenkins.instance
@@ -79,5 +89,56 @@ if (jenkins.getItem(mbName) == null) {
   mp.save()
   println "Created job ${mbName}"
 }
+
+def stripTimerTriggers = { WorkflowJob job ->
+  def prop = job.getProperty(PipelineTriggersJobProperty)
+  if (prop != null) {
+    def remaining = new ArrayList(prop.getTriggers().findAll { !(it instanceof TimerTrigger) })
+    job.removeProperty(PipelineTriggersJobProperty)
+    if (!remaining.isEmpty()) {
+      job.addProperty(new PipelineTriggersJobProperty(remaining))
+    }
+  }
+  job.save()
+}
+
+def mbMaster = jenkins.getItemByFullName("${mbName}/master")
+if (mbMaster instanceof WorkflowJob) {
+  stripTimerTriggers(mbMaster)
+  println "Removed TimerTrigger from ${mbName}/master"
+}
+
+def cronSpec = '0 */4 * * *'
+def scheduledName = 'order-agent-ci-master-scheduled'
+def scheduled = jenkins.getItem(scheduledName)
+if (scheduled == null) {
+  scheduled = jenkins.createProject(WorkflowJob, scheduledName)
+  println "Created job ${scheduledName}"
+}
+
+def credsId = store.getCredentials(domain).find { it.id == 'github-token' } != null ? 'github-token' : null
+def repoUrl = 'https://github.com/priyanka020588/order_management_agent.git'
+def scm = new GitSCM(
+  [new UserRemoteConfig(repoUrl, '', '', credsId)],
+  [new BranchSpec('*/master')],
+  false,
+  Collections.<SubmoduleConfig>emptyList(),
+  null,
+  null,
+  Collections.<GitSCMExtension>emptyList()
+)
+def definition = new CpsScmFlowDefinition(scm, 'Jenkinsfile')
+definition.setLightweight(true)
+scheduled.setDefinition(definition)
+
+scheduled.removeProperty(PipelineTriggersJobProperty)
+scheduled.addProperty(new PipelineTriggersJobProperty([new TimerTrigger(cronSpec)]))
+
+scheduled.removeProperty(ParametersDefinitionProperty)
+scheduled.addProperty(new ParametersDefinitionProperty(
+  new StringParameterDefinition('BRANCH_NAME', 'master', 'Fixed: this scheduled job always builds master')
+))
+scheduled.save()
+println "Configured ${scheduledName} cron='${cronSpec}' branch=master Jenkinsfile"
 
 jenkins.save()
