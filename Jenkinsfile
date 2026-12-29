@@ -98,9 +98,13 @@ pipeline {
 
     stage('E2E Test') {
       steps {
-        withCredentials([string(credentialsId: 'cursor-api-key', variable: 'CURSOR_API_KEY')]) {
+        withCredentials([string(credentialsId: 'cursor-api-key', variable: 'CURSOR_API_KEY_CRED')]) {
           sh '''
             set -e
+            if [ -z "${CURSOR_API_KEY_CRED:-}" ]; then
+              echo "cursor-api-key credential is empty after withCredentials" >&2
+              exit 1
+            fi
             docker run --rm \
               --volumes-from order-agent-jenkins \
               -u "$(id -u):$(id -g)" \
@@ -108,7 +112,7 @@ pipeline {
               -e PYTHONUSERBASE=/tmp/py \
               -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
               -e HEADED="${HEADED:-false}" \
-              -e CURSOR_API_KEY \
+              -e CURSOR_API_KEY="$CURSOR_API_KEY_CRED" \
               -e CI=1 \
               -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
               -w "$PWD" \
