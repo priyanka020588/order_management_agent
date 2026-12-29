@@ -11,11 +11,6 @@ pipeline {
       defaultValue: false,
       description: 'Run Playwright E2E headed (HEADED=1). Default is headless.'
     )
-    string(
-      name: 'CURSOR_API_KEY',
-      defaultValue: '',
-      description: 'Cursor API key for the real E2E agent. Leave empty to skip real-agent setup.'
-    )
   }
 
   stages {
@@ -103,25 +98,27 @@ pipeline {
 
     stage('E2E Test') {
       steps {
-        sh '''
-          set -e
-          docker run --rm \
-            --volumes-from order-agent-jenkins \
-            -u "$(id -u):$(id -g)" \
-            -e HOME=/tmp \
-            -e PYTHONUSERBASE=/tmp/py \
-            -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
-            -e HEADED="${HEADED:-false}" \
-            -e CURSOR_API_KEY="${CURSOR_API_KEY:-}" \
-            -e CI=1 \
-            -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-            -w "$PWD" \
-            mcr.microsoft.com/playwright/python:v1.49.0-jammy \
-            bash -c "pip install -q --user -r requirements.txt pytest pytest-html && \
-              PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
-                --junitxml=junit-e2e.xml \
-                -v --tb=short"
-        '''
+        withCredentials([string(credentialsId: 'cursor-api-key', variable: 'CURSOR_API_KEY')]) {
+          sh '''
+            set -e
+            docker run --rm \
+              --volumes-from order-agent-jenkins \
+              -u "$(id -u):$(id -g)" \
+              -e HOME=/tmp \
+              -e PYTHONUSERBASE=/tmp/py \
+              -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
+              -e HEADED="${HEADED:-false}" \
+              -e CURSOR_API_KEY \
+              -e CI=1 \
+              -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+              -w "$PWD" \
+              mcr.microsoft.com/playwright/python:v1.49.0-jammy \
+              bash -c "pip install -q --user -r requirements.txt pytest pytest-html && \
+                PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
+                  --junitxml=junit-e2e.xml \
+                  -v --tb=short"
+          '''
+        }
       }
       post {
         always {
