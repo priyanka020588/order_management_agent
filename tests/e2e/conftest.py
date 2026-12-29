@@ -16,6 +16,15 @@ VIDEO_DIR = E2E_DIR / "videos"
 HTML_REPORT = E2E_DIR / "playwright-report" / "index.html"
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--headed",
+        action="store_true",
+        default=False,
+        help="Run Playwright E2E in a visible browser (default is headless).",
+    )
+
+
 def pytest_configure(config):
     """Always write a self-contained pytest-html report next to the E2E suite."""
     HTML_REPORT.parent.mkdir(parents=True, exist_ok=True)
@@ -23,6 +32,11 @@ def pytest_configure(config):
         config.option.htmlpath = str(HTML_REPORT)
     if hasattr(config.option, "self_contained_html"):
         config.option.self_contained_html = True
+
+
+def _headed(request) -> bool:
+    env = os.environ.get("HEADED", os.environ.get("E2E_HEADED", "")).strip().lower()
+    return bool(request.config.getoption("--headed")) or env in {"1", "true", "yes"}
 
 
 @pytest.fixture()
@@ -47,14 +61,13 @@ def live_app():
 
 
 @pytest.fixture()
-def browser_page():
+def browser_page(request):
     from playwright.sync_api import sync_playwright
 
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
     playwright = sync_playwright().start()
-    headed = os.environ.get("E2E_HEADED", "").strip().lower() in {"1", "true", "yes"}
-    headless = not headed and bool(os.environ.get("JENKINS_URL") or os.environ.get("CI"))
-    browser = playwright.chromium.launch(headless=headless, slow_mo=250 if not headless else 0)
+    headed = _headed(request)
+    browser = playwright.chromium.launch(headless=not headed, slow_mo=250 if headed else 0)
     context = browser.new_context(
         record_video_dir=str(VIDEO_DIR),
         record_video_size={"width": 1280, "height": 720},
