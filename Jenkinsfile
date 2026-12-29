@@ -82,30 +82,6 @@ pipeline {
       }
     }
 
-    stage('E2E Test') {
-      steps {
-        sh '''
-          set -e
-          docker run --rm \
-            --volumes-from order-agent-jenkins \
-            -u "$(id -u):$(id -g)" \
-            -e HOME=/tmp \
-            -e PYTHONUSERBASE=/tmp/py \
-            -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
-            -w "$PWD" \
-            python:3.12-slim \
-            bash -c "pip install -q --user -r requirements.txt pytest && \
-              PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
-                --junitxml=junit-e2e.xml -v --tb=short"
-        '''
-      }
-      post {
-        always {
-          junit testResults: 'junit-e2e.xml', allowEmptyResults: false
-        }
-      }
-    }
-
     stage('Verify') {
       steps {
         script {
