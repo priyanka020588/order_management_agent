@@ -22,6 +22,16 @@
 - **Agent Evaluation Testing** — Score the order agent's reasoning, tool choice, and answers against a set of known scenarios.
 - **Non-Functional / Performance Testing** — Measure speed, load, resource use, and stability under both normal and peak traffic.
 
+### Team coverage targets by layer
+
+| Layer | Location | Coverage expectation |
+| --- | --- | --- |
+| **Unit** | `tests/` | **Minimum 70%** code coverage (branch-aware, e.g. `pytest-cov` on the unit suite). |
+| **Integration** | `tests/integration/` | **50–60%** code coverage when measured on the integration test run. |
+| **End-to-end** | `tests/e2e/` | **No fixed percentage.** Cover **critical user journeys** (main booking flows and user-visible errors via `POST /api/chat`), not line counts. |
+
+Apply these targets when adding tests or changing CI gates. See [Code Coverage](#code-coverage) for how we measure unit coverage today.
+
 ---
 
 ## **Unit Testing at a Glance**
@@ -108,6 +118,8 @@ client.patch_booking.assert_called_once()
 
 ## Code Coverage
 
+Team policy for per-layer targets is in [Team coverage targets by layer](#team-coverage-targets-by-layer) under **Testing Phases**.
+
 ### How to measure coverage
 
 Use the `pytest-cov` plugin:
@@ -154,6 +166,33 @@ After the tests, a **Coverage Report** link appears on the build page. Anyone on
 Earlier, tests failed because the test environment could not see the project files (including the list of dependencies). The test environment now shares the right files with Jenkins, so the test command finds what it needs.
 
 If any test fails, the build is marked **failed**. Broken code does not move forward.
+
+---
+
+## End-to-End Testing
+
+End-to-end tests live in `tests/e2e/`. They hit the same entry point as the web UI — `POST /api/chat` on the Flask server — and assert only the HTTP status and the final `ok` / `text` (and formatted `html`) fields. They do not inspect the agent, MCP, or operations layers. Restful Booker is faked at the HTTP boundary only.
+
+### How to run
+
+```bash
+PYTHONPATH=src:. python3 -m pytest tests/e2e/ -v
+```
+
+### E2E cases (8 tests)
+
+| Test | Input (prompt) | Expected final outcome |
+| --- | --- | --- |
+| `test_main_flow_create_booking_success_via_chat_api` | Create booking for Sam Lee, totalprice 150, deposit paid, checkin 2025-01-01, checkout 2025-01-05, Breakfast | HTTP 200, `ok` true, agent text JSON: **booking ID 101** |
+| `test_main_flow_create_booking_inventory_error_via_chat_api` | Same create prompt when Booker returns 500 | HTTP 200, agent text JSON: `ok` false, **inventory empty** in `error` |
+| `test_main_flow_invalid_booking_input_rejected_via_chat_api` | Create booking with missing check-in/check-out dates | HTTP 200, agent text JSON: `ok` false, **missing required fields** |
+| `test_main_flow_list_orders_via_chat_api` | List all orders | HTTP 200, agent text JSON: `ok` true, **list of bookings** in `data` |
+| `test_main_flow_get_order_success_via_chat_api` | Get order 101 | HTTP 200, agent text JSON: `ok` true, **bookingid 101** and guest name |
+| `test_main_flow_booking_not_found_via_chat_api` | Get order 999 | HTTP 200, agent text JSON: `ok` false, **HTTP 404** not found |
+| `test_main_flow_update_order_via_chat_api` | Update order 101 firstname to Alex | HTTP 200, agent text JSON: `ok` true, **firstname Alex** |
+| `test_main_flow_delete_order_via_chat_api` | Delete order 101 | HTTP 200, agent text JSON: `ok` true, **deleted** true, **bookingid** 101 |
+
+Files: `tests/e2e/test_main_flow.py` (create success, validation, get 404) and `tests/e2e/test_booking_flows.py` (inventory error, list, get success, update, delete).
 
 ### Next steps to raise coverage
 

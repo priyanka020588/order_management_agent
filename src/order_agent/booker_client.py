@@ -139,6 +139,7 @@ class BookerClient:
             self._token = None
             result["ok"] = False
             result["error"] = result.get("error") or "Auth succeeded but no token was returned."
+            log.warning("[AUTH] Booker login returned no token status=%s", result.get("status"))
             return result
         self._token = token
         result["data"] = {"authenticated": True}
@@ -247,4 +248,10 @@ class BookerClient:
         }
         if not ok:
             result["error"] = f"HTTP {response.status_code}: {text[:300]}"
+            log.warning(
+                "[HTTP] %s %s unexpected status=%s",
+                response.request.method.upper(),
+                response.request.url,
+                response.status_code,
+            )
         return result

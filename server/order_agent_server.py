@@ -154,9 +154,16 @@ class OrderAgentSession:
             self._include_instructions = False
 
         if result.status == "error":
+            log.error("[ERROR] agent run failed id=%s", result.id)
             raise RuntimeError(f"run failed: {result.id}")
         if result.status != "finished":
+            log.error(
+                "[ERROR] agent run ended status=%s id=%s",
+                result.status,
+                result.id,
+            )
             raise RuntimeError(f"run ended with status {result.status}: {result.id}")
+        log.info("[METHOD] ask finished id=%s", result.id)
         return result.result or ""
 
     def close(self) -> None:
@@ -167,6 +174,9 @@ class OrderAgentSession:
 
 
 SESSION = OrderAgentSession()
+
+if os.environ.get("ORDER_AGENT_CONFIGURE_LOGGING", "1").strip().lower() not in {"0", "false", "no"}:
+    configure_logging()
 
 
 @app.before_request
@@ -198,15 +208,18 @@ def chat():
     log.info("[REQUEST] method=chat prompt=%s", preview(prompt))
     log_trace("user_prompt", path=request.path, prompt=prompt)
     if not prompt:
+        log.warning("[ERROR] chat rejected empty prompt")
         log_trace("user_response", ok=False, error="Enter a booking request.")
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
 
     try:
         text = SESSION.ask(prompt)
     except CursorAgentError as err:
+        log.warning("[ERROR] chat CursorAgentError: %s", preview(err.message))
         log_trace("user_response", ok=False, error=err.message)
         return jsonify({"ok": False, "error": err.message}), 502
     except Exception as err:
+        log.error("[ERROR] chat failed: %s", err)
         log_trace("user_response", ok=False, error=str(err))
         return jsonify({"ok": False, "error": str(err)}), 500
 

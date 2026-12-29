@@ -118,6 +118,10 @@ pipeline {
         set +e
         mkdir -p test-report
         cp -f report-unit.html report-integration.html test-report/ 2>/dev/null || true
+        mkdir -p test-report/playwright-report test-report/videos
+        cp -f junit-e2e.xml test-report/ 2>/dev/null || true
+        cp -R tests/e2e/playwright-report/. test-report/playwright-report/ 2>/dev/null || true
+        cp -R tests/e2e/videos/. test-report/videos/ 2>/dev/null || true
         python3 - <<'PY'
 import html
 import xml.etree.ElementTree as ET
@@ -147,6 +151,12 @@ stages = [
         counts("junit-integration.xml"),
         "report-integration.html",
     ),
+    (
+        "E2E Test",
+        "tests/e2e/",
+        counts("junit-e2e.xml"),
+        "playwright-report/index.html",
+    ),
 ]
 
 def row(stage, path, stats, report_name):
@@ -172,6 +182,23 @@ def row(stage, path, stats, report_name):
 </tr>"""
 
 body_rows = "\\n".join(row(*item) for item in stages)
+video_links = []
+videos_dir = Path("test-report/videos")
+if videos_dir.is_dir():
+    for video in sorted(videos_dir.glob("*.webm")):
+        video_links.append(
+            f'<li><a href="videos/{html.escape(video.name)}">{html.escape(video.name)}</a></li>'
+        )
+e2e_videos = (
+    "<ul>" + "".join(video_links) + "</ul>"
+    if video_links
+    else "<p><em>No E2E videos found.</em></p>"
+)
+pw_report = (
+    '<p><a href="playwright-report/index.html">Playwright HTML report</a></p>'
+    if Path("test-report/playwright-report/index.html").is_file()
+    else "<p><em>Playwright HTML report not found.</em></p>"
+)
 page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -191,7 +218,7 @@ page = f"""<!DOCTYPE html>
 </head>
 <body>
   <h1>Test Report</h1>
-  <p class="lead">Consolidated unit and integration results for this build.</p>
+  <p class="lead">Consolidated unit, integration, and E2E results for this build.</p>
   <table>
     <thead>
       <tr>
@@ -207,6 +234,10 @@ page = f"""<!DOCTYPE html>
 {body_rows}
     </tbody>
   </table>
+  <h2>E2E Playwright</h2>
+  {pw_report}
+  <p>Recorded videos:</p>
+  {e2e_videos}
 </body>
 </html>
 """

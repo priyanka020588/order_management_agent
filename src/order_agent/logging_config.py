@@ -1,12 +1,19 @@
-"""Stdout logging helpers so `docker logs` shows the order-agent flow."""
+"""Central logging for the order agent (console + optional file).
+
+Environment:
+  ORDER_AGENT_LOG_LEVEL / LOG_LEVEL — root level (default INFO)
+  ORDER_AGENT_LOG_FILE — if set, append logs to this path (rotating, 10MB x3)
+"""
 
 from __future__ import annotations
 
 import contextvars
 import json
 import logging
+import os
 import sys
 import uuid
+from logging.handlers import RotatingFileHandler
 from typing import Any, TextIO
 
 SECRET_KEYS = {
@@ -22,6 +29,8 @@ SECRET_KEYS = {
 }
 
 MAX_PREVIEW = 500
+LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s %(message)s"
+LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
 
 _CONFIGURED = False
 trace_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="-")
@@ -34,20 +43,45 @@ class _FlushingStreamHandler(logging.StreamHandler):
         self.flush()
 
 
+def _resolve_level() -> int:
+    raw = os.environ.get("ORDER_AGENT_LOG_LEVEL") or os.environ.get("LOG_LEVEL") or "INFO"
+    return getattr(logging, str(raw).upper(), logging.INFO)
+
+
 def configure_logging(*, stream: TextIO | None = None) -> None:
-    """Send logs to stdout by default (docker logs). Use stderr for MCP stdio."""
+    """Console logging (stdout by default) plus optional file from ORDER_AGENT_LOG_FILE."""
     global _CONFIGURED
     if _CONFIGURED:
         return
-    handler = _FlushingStreamHandler(stream or sys.stdout)
-    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+
+    level = _resolve_level()
+    formatter = logging.Formatter(LOG_FORMAT, LOG_DATEFMT)
+
     root = logging.getLogger()
     root.handlers.clear()
-    root.addHandler(handler)
-    root.setLevel(logging.INFO)
-    logging.getLogger("werkzeug").setLevel(logging.INFO)
+    root.setLevel(level)
+
+    console = _FlushingStreamHandler(stream or sys.stdout)
+    console.setLevel(level)
+    console.setFormatter(formatter)
+    root.addHandler(console)
+
+    log_path = os.environ.get("ORDER_AGENT_LOG_FILE", "").strip()
+    if log_path:
+        file_handler = RotatingFileHandler(
+            log_path,
+            maxBytes=10_000_000,
+            backupCount=3,
+            encoding="utf-8",
+        )
+        file_handler.setLevel(level)
+        file_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+
+    logging.getLogger("werkzeug").setLevel(level)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("mcp").setLevel(logging.INFO)
+    logging.getLogger("mcp").setLevel(level)
+    _trace_log.setLevel(level)
     _CONFIGURED = True
 
 
@@ -129,6 +163,18 @@ def log_trace(stage: str, **fields: Any) -> None:
             continue
         parts.append(f"{key}={_logfmt_value(item)}")
     _trace_log.info(" ".join(parts))
+
+
+def log_operation_failure(operation: str, result: dict[str, Any]) -> None:
+    """WARNING when an operations handler returns ok=false."""
+    if result.get("ok"):
+        return
+    logging.getLogger("order_agent.operations").warning(
+        "[ERROR] %s failed status=%s error=%s",
+        operation,
+        result.get("status"),
+        preview(result.get("error")),
+    )
 
 
 def incoming_token_fields(headers: Any, payload: Any = None) -> dict[str, Any]:
