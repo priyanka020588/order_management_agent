@@ -29,7 +29,7 @@ pipeline {
       }
     }
 
-    stage('Test') {
+    stage('Unit Test') {
       steps {
         sh '''
           set -e
@@ -43,11 +43,66 @@ pipeline {
             python:3.12-slim \
             bash -c "pip install -q --user -r requirements.txt pytest pytest-cov && \
               PYTHONPATH=src:. python3 -m pytest tests/ \
+                --ignore=tests/integration --ignore=tests/e2e \
                 --cov=order_agent --cov=server \
                 --cov-branch \
                 --cov-report=term-missing \
-                --cov-report=html:htmlcov"
+                --cov-report=html:htmlcov \
+                --junitxml=junit-unit.xml -v --tb=short"
         '''
+      }
+      post {
+        always {
+          junit testResults: 'junit-unit.xml', allowEmptyResults: false
+        }
+      }
+    }
+
+    stage('Integration Test') {
+      steps {
+        sh '''
+          set -e
+          docker run --rm \
+            --volumes-from order-agent-jenkins \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PYTHONUSERBASE=/tmp/py \
+            -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
+            -w "$PWD" \
+            python:3.12-slim \
+            bash -c "pip install -q --user -r requirements.txt pytest && \
+              PYTHONPATH=src:. python3 -m pytest tests/integration/ \
+                --junitxml=junit-integration.xml -v --tb=short"
+        '''
+      }
+      post {
+        always {
+          junit testResults: 'junit-integration.xml', allowEmptyResults: false
+        }
+      }
+    }
+
+    stage('E2E Test') {
+      steps {
+        sh '''
+          set -e
+          docker run --rm \
+            --volumes-from order-agent-jenkins \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PYTHONUSERBASE=/tmp/py \
+            -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
+            -w "$PWD" \
+            python:3.12-slim \
+            bash -c "pip install -q --user -r requirements.txt pytest && \
+              PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
+                --junitxml=junit-e2e.xml -v --tb=short"
+        '''
+      }
+      post {
+        always {
+          junit testResults: 'junit-e2e.xml', allowEmptyResults: false
+        }
       }
     }
 
