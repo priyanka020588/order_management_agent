@@ -11,6 +11,11 @@ pipeline {
       defaultValue: false,
       description: 'Run Playwright E2E headed (HEADED=1). Default is headless.'
     )
+    string(
+      name: 'CURSOR_API_KEY',
+      defaultValue: '',
+      description: 'Cursor API key for the real E2E agent. Leave empty to skip real-agent setup.'
+    )
   }
 
   stages {
@@ -107,6 +112,7 @@ pipeline {
             -e PYTHONUSERBASE=/tmp/py \
             -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
             -e HEADED="${HEADED:-false}" \
+            -e CURSOR_API_KEY="${CURSOR_API_KEY:-}" \
             -e CI=1 \
             -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
             -w "$PWD" \
