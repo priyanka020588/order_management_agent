@@ -4,4 +4,4 @@ flask
 mcp
 pytest
 pytest-html
-playwright
+playwright==1.49.0

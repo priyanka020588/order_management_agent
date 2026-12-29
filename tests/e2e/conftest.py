@@ -12,6 +12,13 @@ from werkzeug.serving import make_server
 from server.order_agent_server import ROOT, SESSION, app, load_env_file
 
 E2E_DIR = Path(__file__).resolve().parent
+
+
+@pytest.fixture(autouse=True)
+def clean_env():
+    """Keep live credentials; overrides tests/conftest.py which strips CURSOR_API_KEY."""
+    yield
+
 VIDEO_DIR = E2E_DIR / "videos"
 HTML_REPORT = E2E_DIR / "playwright-report" / "index.html"
 
