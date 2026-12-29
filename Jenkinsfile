@@ -229,10 +229,17 @@ body_rows = "\\n".join(row(*item) for item in stages)
 video_links = []
 videos_dir = Path("test-report/videos")
 if videos_dir.is_dir():
-    for video in sorted(videos_dir.glob("*.webm")):
-        video_links.append(
-            f'<li><a href="videos/{html.escape(video.name)}">{html.escape(video.name)}</a></li>'
-        )
+    for video in sorted(list(videos_dir.glob("*.mp4")) + list(videos_dir.glob("*.webm"))):
+        href = html.escape(video.name)
+        if video.suffix.lower() == ".mp4":
+            video_links.append(
+                f'<li><video controls width="640" src="videos/{href}"></video>'
+                f'<br><a href="videos/{href}">{href}</a></li>'
+            )
+        else:
+            video_links.append(
+                f'<li><a href="videos/{href}">{href}</a></li>'
+            )
 e2e_videos = (
     "<ul>" + "".join(video_links) + "</ul>"
     if video_links
