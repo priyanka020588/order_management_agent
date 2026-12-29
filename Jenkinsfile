@@ -114,6 +114,118 @@ pipeline {
       echo "FAILURE: branch=${env.BRANCH_NAME} IMAGE_TAG=${env.IMAGE_TAG}"
     }
     always {
+      sh '''
+        set +e
+        mkdir -p test-report
+        cp -f report-unit.html report-integration.html test-report/ 2>/dev/null || true
+        python3 - <<'PY'
+import html
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+def counts(junit_path: str):
+    path = Path(junit_path)
+    if not path.is_file():
+        return {"present": False, "total": 0, "passed": 0, "failed": 0}
+    root = ET.parse(path).getroot()
+    suites = root.findall(".//testsuite") if root.tag == "testsuites" else [root]
+    total = failures = errors = skipped = 0
+    for suite in suites:
+        total += int(suite.get("tests", 0))
+        failures += int(suite.get("failures", 0))
+        errors += int(suite.get("errors", 0))
+        skipped += int(suite.get("skipped", 0))
+    failed = failures + errors
+    passed = max(total - failed - skipped, 0)
+    return {"present": True, "total": total, "passed": passed, "failed": failed}
+
+stages = [
+    ("Unit Test", "tests/ (unit)", counts("junit-unit.xml"), "report-unit.html"),
+    (
+        "Integration Test",
+        "tests/integration/",
+        counts("junit-integration.xml"),
+        "report-integration.html",
+    ),
+]
+
+def row(stage, path, stats, report_name):
+    if not stats["present"]:
+        return f"""<tr>
+  <td>{html.escape(stage)}</td>
+  <td>{html.escape(path)}</td>
+  <td colspan="3"><em>JUnit report not found (stage may have failed early)</em></td>
+  <td>—</td>
+</tr>"""
+    detail = (
+        f'<a href="{html.escape(report_name)}">Open HTML report</a>'
+        if Path("test-report", report_name).is_file()
+        else html.escape(report_name + " (missing)")
+    )
+    return f"""<tr>
+  <td>{html.escape(stage)}</td>
+  <td><code>{html.escape(path)}</code></td>
+  <td>{stats["total"]}</td>
+  <td>{stats["passed"]}</td>
+  <td>{stats["failed"]}</td>
+  <td>{detail}</td>
+</tr>"""
+
+body_rows = "\\n".join(row(*item) for item in stages)
+page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Test Report</title>
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 2rem; color: #111; }}
+    h1 {{ margin-bottom: 0.25rem; }}
+    p.lead {{ color: #444; margin-top: 0; }}
+    table {{ border-collapse: collapse; width: 100%; max-width: 960px; margin-top: 1rem; }}
+    th, td {{ border: 1px solid #ccd; padding: 0.6rem 0.75rem; text-align: left; }}
+    th {{ background: #f4f6fa; }}
+    tr:nth-child(even) td {{ background: #fafbfc; }}
+    .failed {{ color: #b42318; font-weight: 600; }}
+    .passed {{ color: #067647; font-weight: 600; }}
+  </style>
+</head>
+<body>
+  <h1>Test Report</h1>
+  <p class="lead">Consolidated unit and integration results for this build.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Stage</th>
+        <th>Test path</th>
+        <th>Total</th>
+        <th>Passed</th>
+        <th>Failed</th>
+        <th>Detail report</th>
+      </tr>
+    </thead>
+    <tbody>
+{body_rows}
+    </tbody>
+  </table>
+</body>
+</html>
+"""
+
+out_dir = Path("test-report")
+out_dir.mkdir(parents=True, exist_ok=True)
+(out_dir / "test-report-index.html").write_text(page, encoding="utf-8")
+Path("test-report-index.html").write_text(page, encoding="utf-8")
+PY
+      '''
+      archiveArtifacts artifacts: 'test-report/**,test-report-index.html', fingerprint: true, allowEmptyArchive: true
+      publishHTML(target: [
+        allowMissing: true,
+        alwaysLinkToLastBuild: true,
+        keepAll: true,
+        reportDir: 'test-report',
+        reportFiles: 'test-report-index.html',
+        reportName: 'Test Report'
+      ])
       publishHTML(target: [
         allowMissing: false,
         alwaysLinkToLastBuild: true,
