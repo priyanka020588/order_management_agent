@@ -73,10 +73,16 @@ def run_turn(agent: Agent, text: str, include_instructions: bool) -> int:
     )
     result = agent.send(message).wait()
     if result.status == "error":
+        log.error("[ERROR] run_turn failed id=%s", result.id)
         log_trace("user_response", ok=False, error=f"run failed: {result.id}")
         print(f"run failed: {result.id}", file=sys.stderr)
         return 2
     if result.status != "finished":
+        log.error(
+            "[ERROR] run_turn ended status=%s id=%s",
+            result.status,
+            result.id,
+        )
         log_trace("user_response", ok=False, error=f"run ended with status {result.status}: {result.id}")
         print(f"run ended with status {result.status}: {result.id}", file=sys.stderr)
         return 2

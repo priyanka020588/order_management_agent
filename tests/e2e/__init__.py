@@ -1,0 +1,1 @@
+"""End-to-end tests — Flask /api/chat in, final response out only."""

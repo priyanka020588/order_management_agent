@@ -64,6 +64,13 @@ def _call(name: str, args: dict[str, Any], handler: Any) -> dict[str, Any]:
     log_trace("mcp_tool", method=name, params=redact(args))
     result = handler(get_client(), args)
     log_trace("mcp_result", method=name, result=redact(result))
+    if not result.get("ok"):
+        log.warning(
+            "[ERROR] mcp tool %s failed status=%s error=%s",
+            name,
+            result.get("status"),
+            preview(result.get("error")),
+        )
     return result
 
 

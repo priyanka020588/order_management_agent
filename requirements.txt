@@ -2,3 +2,6 @@ cursor-sdk
 httpx
 flask
 mcp
+pytest
+pytest-html
+playwright==1.49.0

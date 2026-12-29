@@ -5,6 +5,14 @@ pipeline {
     timestamps()
   }
 
+  parameters {
+    booleanParam(
+      name: 'HEADED',
+      defaultValue: false,
+      description: 'Run Playwright E2E headed (HEADED=1). Default is headless.'
+    )
+  }
+
   stages {
     stage('Checkout') {
       steps {
@@ -88,6 +96,42 @@ pipeline {
       }
     }
 
+    stage('E2E Test') {
+      steps {
+        withCredentials([string(credentialsId: 'cursor-api-key', variable: 'CURSOR_API_KEY_CRED')]) {
+          sh '''
+            set -e
+            if [ -z "${CURSOR_API_KEY_CRED:-}" ]; then
+              echo "cursor-api-key credential is empty after withCredentials" >&2
+              exit 1
+            fi
+            docker run --rm \
+              --volumes-from order-agent-jenkins \
+              -u "$(id -u):$(id -g)" \
+              -e HOME=/tmp \
+              -e PYTHONUSERBASE=/tmp/py \
+              -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
+              -e HEADED="${HEADED:-false}" \
+              -e CURSOR_API_KEY="$CURSOR_API_KEY_CRED" \
+              -e CI=1 \
+              -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+              -w "$PWD" \
+              mcr.microsoft.com/playwright/python:v1.49.0-jammy \
+              bash -c "pip install -q --user -r requirements.txt pytest pytest-html && \
+                PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
+                  --junitxml=junit-e2e.xml \
+                  -v --tb=short"
+          '''
+        }
+      }
+      post {
+        always {
+          junit testResults: 'junit-e2e.xml', allowEmptyResults: true
+          archiveArtifacts artifacts: 'tests/e2e/playwright-report/**,tests/e2e/videos/**,junit-e2e.xml', fingerprint: true, allowEmptyArchive: true
+        }
+      }
+    }
+
     stage('Verify') {
       steps {
         script {
@@ -118,6 +162,10 @@ pipeline {
         set +e
         mkdir -p test-report
         cp -f report-unit.html report-integration.html test-report/ 2>/dev/null || true
+        mkdir -p test-report/playwright-report test-report/videos
+        cp -f junit-e2e.xml test-report/ 2>/dev/null || true
+        cp -R tests/e2e/playwright-report/. test-report/playwright-report/ 2>/dev/null || true
+        cp -R tests/e2e/videos/. test-report/videos/ 2>/dev/null || true
         python3 - <<'PY'
 import html
 import xml.etree.ElementTree as ET
@@ -147,6 +195,12 @@ stages = [
         counts("junit-integration.xml"),
         "report-integration.html",
     ),
+    (
+        "E2E Test",
+        "tests/e2e/",
+        counts("junit-e2e.xml"),
+        "playwright-report/index.html",
+    ),
 ]
 
 def row(stage, path, stats, report_name):
@@ -172,6 +226,30 @@ def row(stage, path, stats, report_name):
 </tr>"""
 
 body_rows = "\\n".join(row(*item) for item in stages)
+video_links = []
+videos_dir = Path("test-report/videos")
+if videos_dir.is_dir():
+    for video in sorted(list(videos_dir.glob("*.mp4")) + list(videos_dir.glob("*.webm"))):
+        href = html.escape(video.name)
+        if video.suffix.lower() == ".mp4":
+            video_links.append(
+                f'<li><video controls width="640" src="videos/{href}"></video>'
+                f'<br><a href="videos/{href}">{href}</a></li>'
+            )
+        else:
+            video_links.append(
+                f'<li><a href="videos/{href}">{href}</a></li>'
+            )
+e2e_videos = (
+    "<ul>" + "".join(video_links) + "</ul>"
+    if video_links
+    else "<p><em>No E2E videos found.</em></p>"
+)
+pw_report = (
+    '<p><a href="playwright-report/index.html">Playwright HTML report</a></p>'
+    if Path("test-report/playwright-report/index.html").is_file()
+    else "<p><em>Playwright HTML report not found.</em></p>"
+)
 page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -191,7 +269,7 @@ page = f"""<!DOCTYPE html>
 </head>
 <body>
   <h1>Test Report</h1>
-  <p class="lead">Consolidated unit and integration results for this build.</p>
+  <p class="lead">Consolidated unit, integration, and E2E results for this build.</p>
   <table>
     <thead>
       <tr>
@@ -207,6 +285,10 @@ page = f"""<!DOCTYPE html>
 {body_rows}
     </tbody>
   </table>
+  <h2>E2E Playwright</h2>
+  {pw_report}
+  <p>Recorded videos:</p>
+  {e2e_videos}
 </body>
 </html>
 """

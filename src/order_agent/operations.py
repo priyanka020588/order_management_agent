@@ -6,7 +6,7 @@ import logging
 from typing import Any, Callable
 
 from .booker_client import BookerClient
-from .logging_config import preview, redact
+from .logging_config import log_operation_failure, preview, redact
 
 log = logging.getLogger(__name__)
 
@@ -113,12 +113,15 @@ def tool_result(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
         return fn()
     except Exception as err:
+        log.warning("[ERROR] operation exception: %s", err)
         return {"ok": False, "error": str(err)}
 
 
 def _run(name: str, args: dict[str, Any], fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     log.info("[METHOD] %s params=%s", name, preview(redact(args)))
-    return tool_result(fn)
+    result = tool_result(fn)
+    log_operation_failure(name, result)
+    return result
 
 
 def list_orders(client: BookerClient, args: dict[str, Any]) -> dict[str, Any]:
