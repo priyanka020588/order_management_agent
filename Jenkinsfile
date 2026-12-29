@@ -102,16 +102,16 @@ pipeline {
           set -e
           docker run --rm \
             --volumes-from order-agent-jenkins \
-            -u 0 \
+            -u "$(id -u):$(id -g)" \
             -e HOME=/tmp \
             -e PYTHONUSERBASE=/tmp/py \
             -e PATH="/tmp/py/bin:/usr/local/bin:/usr/bin:/bin" \
             -e HEADED="${HEADED:-false}" \
             -e CI=1 \
+            -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
             -w "$PWD" \
-            python:3.12-slim \
+            mcr.microsoft.com/playwright/python:v1.49.0-jammy \
             bash -c "pip install -q --user -r requirements.txt pytest pytest-html && \
-              python3 -m playwright install --with-deps chromium && \
               PYTHONPATH=src:. python3 -m pytest tests/e2e/ \
                 --junitxml=junit-e2e.xml \
                 -v --tb=short"
