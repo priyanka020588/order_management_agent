@@ -17,6 +17,14 @@ from server.order_agent_server import ROOT, load_env_file
 
 JUDGE_MODEL = "sonnet-5"
 
+# Shared report/metric family so Grafana can filter DeepEval eval rows and
+# Locust load rows with the same difficulty dropdown. "name" here is the
+# DeepEval LLMTestCase.name / Locust request stats `name`, not the git branch.
+DIFFICULTIES = ("easy", "medium", "hard")
+REPORT_FAMILY = "deepeval_locust"
+FRAMEWORK_DEEPEVAL = "deepeval"
+FRAMEWORK_LOCUST = "locust"
+
 PROMPT_URL = os.environ.get("ORDER_AGENT_PROMPT_URL", "http://127.0.0.1:5050/prompt").strip() or (
     "http://127.0.0.1:5050/prompt"
 )
@@ -35,10 +43,46 @@ EXPECTED_FIELDS = {
 BOOKING_ID_RE = re.compile(r"(?:booking\s*ids?|bookingid|order\s*ids?)\D+(\d+)", re.I)
 
 
-def post_prompt(prompt: str) -> dict[str, Any]:
-    """POST JSON {prompt} to the deployed Flask agent. No Agent.create."""
+def report_case_name(test_id: str, difficulty: str) -> str:
+    """Stable identifier: deepeval_locust[easy] tool_correctness_live_create_order."""
+    if difficulty not in DIFFICULTIES:
+        raise ValueError(f"unknown difficulty {difficulty!r}; expected one of {DIFFICULTIES}")
+    return f"{REPORT_FAMILY}[{difficulty}] {test_id}"
+
+
+def parse_difficulty(name: str | None) -> str | None:
+    if not name:
+        return None
+    for level in DIFFICULTIES:
+        if f"{REPORT_FAMILY}[{level}]" in name or name.startswith(f"[{level}]"):
+            return level
+    return None
+
+
+def case_metadata(difficulty: str) -> dict[str, str]:
+    if difficulty not in DIFFICULTIES:
+        raise ValueError(f"unknown difficulty {difficulty!r}; expected one of {DIFFICULTIES}")
+    return {
+        "difficulty": difficulty,
+        "framework": FRAMEWORK_DEEPEVAL,
+        "report_family": REPORT_FAMILY,
+    }
+
+
+def post_prompt(
+    prompt: str,
+    *,
+    difficulty: str = "easy",
+    framework: str = FRAMEWORK_DEEPEVAL,
+) -> dict[str, Any]:
+    """POST JSON {prompt, difficulty, framework} to the deployed Flask agent. No Agent.create."""
     try:
-        response = httpx.post(PROMPT_URL, json={"prompt": prompt}, timeout=180.0)
+        response = httpx.post(
+            PROMPT_URL,
+            json={"prompt": prompt, "difficulty": difficulty, "framework": framework},
+            headers={"X-Eval-Difficulty": difficulty, "X-Eval-Framework": framework},
+            timeout=180.0,
+        )
     except httpx.RequestError as err:
         pytest.fail(
             f"Deployed Flask /prompt is not reachable at {PROMPT_URL}: {err}. "
@@ -61,26 +105,48 @@ def tool_json_context(output: Any) -> list[str]:
     return [json.dumps(output, default=str) if not isinstance(output, str) else output]
 
 
-def case_from_payload(prompt: str, payload: dict[str, Any], expected: list[ToolCall]) -> LLMTestCase:
+def case_from_payload(
+    prompt: str,
+    payload: dict[str, Any],
+    expected: list[ToolCall],
+    *,
+    difficulty: str = "easy",
+    name: str | None = None,
+) -> LLMTestCase:
     tools_called: list[ToolCall] = []
     retrieval: list[str] = []
     for tool in payload["tools"]:
-        name = str(tool.get("name") or "")
+        tool_name = str(tool.get("name") or "")
         args = tool.get("args") if isinstance(tool.get("args"), dict) else {}
         output = tool.get("output")
-        tools_called.append(ToolCall(name=name, input_parameters=args, output=output))
+        tools_called.append(ToolCall(name=tool_name, input_parameters=args, output=output))
         retrieval.extend(tool_json_context(output))
+    test_id = name or "order_agent"
     return LLMTestCase(
+        name=report_case_name(test_id, difficulty),
         input=prompt,
         actual_output=payload["text"],
         tools_called=tools_called,
         expected_tools=expected,
         retrieval_context=retrieval,
+        additional_metadata=case_metadata(difficulty),
     )
 
 
-def build_live_case(prompt: str, expected: list[ToolCall]) -> LLMTestCase:
-    return case_from_payload(prompt, post_prompt(prompt), expected)
+def build_live_case(
+    prompt: str,
+    expected: list[ToolCall],
+    *,
+    difficulty: str = "easy",
+    name: str | None = None,
+) -> LLMTestCase:
+    return case_from_payload(
+        prompt,
+        post_prompt(prompt),
+        expected,
+        difficulty=difficulty,
+        name=name,
+    )
 
 
 def key_fields(text: str) -> dict[str, str]:

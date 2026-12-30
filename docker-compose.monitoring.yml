@@ -1,5 +1,7 @@
-# Monitoring + Jenkins only. Does not build, start, or deploy flask/mcp/order-agent.
+# Monitoring + Jenkins + Locust UI. Does not build flask/mcp/order-agent.
 # App CI lives in Jenkinsfile and runs inside the jenkins container from git.
+# Locust waits for the order-agent Flask server on host port 5050
+# (start it with: docker compose -f docker-compose.yml up -d).
 # Start with:
 #   docker compose -f docker-compose.monitoring.yml up -d
 
@@ -11,6 +13,8 @@ services:
     container_name: order-agent-prometheus
     ports:
       - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -69,7 +73,9 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
     volumes:
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      # Mount datasources and dashboards separately. A parent bind of
+      # monitoring/grafana/provisioning hides the dashboards overlay.
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./monitoring/grafanaprovisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - grafana-data:/var/lib/grafana
     depends_on:
@@ -99,6 +105,33 @@ services:
     command: tunnel --no-autoupdate --url http://jenkins:8080
     depends_on:
       - jenkins
+    restart: unless-stopped
+
+  # Load UI on :8089. Flask lives in docker-compose.yml (container order-agent:5050).
+  locust:
+    image: locustio/locust:latest
+    container_name: order-agent-locust
+    ports:
+      - "8089:8089"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./tests/load:/mnt/locust:ro
+    environment:
+      LOCUST_HOST: http://host.docker.internal:5050
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        python -c "import time,urllib.request
+        url='http://host.docker.internal:5050/metrics'
+        while True:
+            try:
+                urllib.request.urlopen(url, timeout=2)
+                break
+            except Exception:
+                time.sleep(2)
+        "
+        exec locust -f /mnt/locust/locustfile.py --host http://host.docker.internal:5050
     restart: unless-stopped
 
 volumes:

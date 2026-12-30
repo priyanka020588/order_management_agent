@@ -12,9 +12,13 @@ import json
 import logging
 import os
 import sys
+import time
 import uuid
+from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
-from typing import Any, TextIO
+from typing import Any, Iterator, TextIO
+
+from prometheus_client import Counter, Histogram
 
 SECRET_KEYS = {
     "authorization",
@@ -34,7 +38,48 @@ LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
 
 _CONFIGURED = False
 trace_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="-")
+difficulty_var: contextvars.ContextVar[str] = contextvars.ContextVar("difficulty", default="easy")
+framework_var: contextvars.ContextVar[str] = contextvars.ContextVar("framework", default="deepeval")
 _trace_log = logging.getLogger("order_agent.trace")
+
+DIFFICULTIES = ("easy", "medium", "hard")
+FRAMEWORKS = ("deepeval", "locust")
+REPORT_FAMILY = "deepeval_locust"
+DURATION_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0)
+
+API_REQUESTS = Counter(
+    "api_requests_total",
+    "API-layer HTTP requests",
+    ["difficulty", "framework", "report_family", "name", "method", "endpoint", "status"],
+)
+API_REQUEST_DURATION = Histogram(
+    "api_request_duration_seconds",
+    "API-layer request duration in seconds",
+    ["difficulty", "framework", "report_family", "name", "method", "endpoint"],
+    buckets=DURATION_BUCKETS,
+)
+AGENT_STEPS = Counter(
+    "agent_steps_total",
+    "Agent-step executions",
+    ["difficulty", "framework", "report_family", "name", "step"],
+)
+AGENT_STEP_DURATION = Histogram(
+    "agent_step_duration_seconds",
+    "Agent-step duration in seconds",
+    ["difficulty", "framework", "report_family", "name", "step"],
+    buckets=DURATION_BUCKETS,
+)
+TOOL_CALLS = Counter(
+    "tool_calls_total",
+    "MCP tool calls",
+    ["difficulty", "framework", "report_family", "name", "tool"],
+)
+TOOL_CALL_DURATION = Histogram(
+    "tool_call_duration_seconds",
+    "Duration attributed to each completed MCP tool call (seconds)",
+    ["difficulty", "framework", "report_family", "name", "tool"],
+    buckets=DURATION_BUCKETS,
+)
 
 
 class _FlushingStreamHandler(logging.StreamHandler):
@@ -143,6 +188,88 @@ def current_trace_id() -> str:
     return trace_id_var.get()
 
 
+def normalize_difficulty(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in DIFFICULTIES else "easy"
+
+
+def normalize_framework(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in FRAMEWORKS else "deepeval"
+
+
+def current_difficulty() -> str:
+    return difficulty_var.get()
+
+
+def current_framework() -> str:
+    return framework_var.get()
+
+
+def set_eval_context(difficulty: Any = None, framework: Any = None) -> tuple[str, str]:
+    level = normalize_difficulty(difficulty if difficulty is not None else current_difficulty())
+    source = normalize_framework(framework if framework is not None else current_framework())
+    difficulty_var.set(level)
+    framework_var.set(source)
+    return level, source
+
+
+def set_eval_context_from_request(payload: Any = None, headers: Any = None) -> tuple[str, str]:
+    header_map = {str(key).lower(): str(item) for key, item in dict(headers or {}).items()}
+    body = payload if isinstance(payload, dict) else {}
+    difficulty = body.get("difficulty") or header_map.get("x-eval-difficulty") or header_map.get("x-difficulty")
+    framework = body.get("framework") or header_map.get("x-eval-framework")
+    return set_eval_context(difficulty, framework)
+
+
+def metric_name(kind: str) -> str:
+    """Locust-style stats name with difficulty baked in: deepeval_locust[easy] POST /prompt."""
+    return f"{REPORT_FAMILY}[{current_difficulty()}] {kind}"
+
+
+def _base_metric_labels() -> dict[str, str]:
+    return {
+        "difficulty": current_difficulty(),
+        "framework": current_framework(),
+        "report_family": REPORT_FAMILY,
+    }
+
+
+def observe_api_request(method: str, endpoint: str, status: int | str, seconds: float) -> None:
+    base = _base_metric_labels()
+    name = metric_name(f"{method} {endpoint}")
+    API_REQUESTS.labels(
+        **base, name=name, method=method, endpoint=endpoint, status=str(status)
+    ).inc()
+    API_REQUEST_DURATION.labels(**base, name=name, method=method, endpoint=endpoint).observe(seconds)
+
+
+def observe_agent_step(step: str, seconds: float) -> None:
+    base = _base_metric_labels()
+    name = metric_name(step)
+    AGENT_STEPS.labels(**base, name=name, step=step).inc()
+    AGENT_STEP_DURATION.labels(**base, name=name, step=step).observe(seconds)
+
+
+def observe_tool_call(tool: str, seconds: float) -> None:
+    base = _base_metric_labels()
+    tool_name = tool or "unknown"
+    name = metric_name(tool_name)
+    TOOL_CALLS.labels(**base, name=name, tool=tool_name).inc()
+    TOOL_CALL_DURATION.labels(**base, name=name, tool=tool_name).observe(seconds)
+
+
+@contextmanager
+def timed_agent_step(step: str) -> Iterator[dict[str, float]]:
+    started = time.perf_counter()
+    timing = {"seconds": 0.0}
+    try:
+        yield timing
+    finally:
+        timing["seconds"] = time.perf_counter() - started
+        observe_agent_step(step, timing["seconds"])
+
+
 def _logfmt_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -158,6 +285,9 @@ def _logfmt_value(value: Any) -> str:
 def log_trace(stage: str, **fields: Any) -> None:
     """One structured line per user-journey stage. Grafana panels filter on [TRACE]."""
     parts = [f"[TRACE] stage={stage}", f"trace_id={current_trace_id()}"]
+    fields.setdefault("difficulty", current_difficulty())
+    fields.setdefault("framework", current_framework())
+    fields.setdefault("report_family", REPORT_FAMILY)
     for key, item in fields.items():
         if item is None:
             continue

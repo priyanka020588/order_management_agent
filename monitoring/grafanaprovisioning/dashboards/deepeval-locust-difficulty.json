@@ -1,0 +1,327 @@
+{
+  "annotations": { "list": [] },
+  "description": "DeepEval eval reports and Locust load rows grouped by difficulty (easy, medium, hard). Prometheus: api_request_duration_seconds, agent_step_duration_seconds, tool_call_duration_seconds (difficulty label). Loki: [TRACE] stage=eval_report.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "code": { "language": "markdown", "showLineNumbers": false, "showMiniMap": false },
+        "content": "**DeepEval / Locust difficulty** — Prometheus metrics `api_request_duration_seconds`, `agent_step_duration_seconds`, `tool_call_duration_seconds` with labels **difficulty**, **framework**, **report_family**, **name** (`deepeval_locust[easy] …`). Loki TRACE rows still below. Pick **difficulty** and **framework** above.",
+        "mode": "markdown"
+      },
+      "title": "",
+      "transparent": true,
+      "type": "text"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "API-layer p95 latency from api_request_duration_seconds, grouped by difficulty.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 2, "showPoints": "never", "spanNulls": true },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 3 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.95, sum by (le, difficulty) (rate(api_request_duration_seconds_bucket{report_family=\"deepeval_locust\", difficulty=~\"$difficulty\", framework=~\"$framework\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{difficulty}}",
+          "refId": "A"
+        }
+      ],
+      "title": "API request duration p95 by difficulty",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Agent-step p95 latency from agent_step_duration_seconds, grouped by difficulty.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 2, "showPoints": "never", "spanNulls": true },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 3 },
+      "id": 11,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.95, sum by (le, difficulty) (rate(agent_step_duration_seconds_bucket{report_family=\"deepeval_locust\", difficulty=~\"$difficulty\", framework=~\"$framework\"}[$__rate_interval])))",
+          "legendFormat": "p95 {{difficulty}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Agent step duration p95 by difficulty",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "API request rate from api_requests_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "bars", "fillOpacity": 40, "lineWidth": 1, "showPoints": "never", "stacking": { "group": "A", "mode": "normal" } },
+          "min": 0,
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 11 },
+      "id": 12,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (difficulty) (rate(api_requests_total{report_family=\"deepeval_locust\", difficulty=~\"$difficulty\", framework=~\"$framework\"}[$__rate_interval]))",
+          "legendFormat": "{{difficulty}}",
+          "refId": "A"
+        }
+      ],
+      "title": "API requests /s by difficulty",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "MCP tool-call rate from tool_calls_total.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "drawStyle": "bars", "fillOpacity": 40, "lineWidth": 1, "showPoints": "never", "stacking": { "group": "A", "mode": "normal" } },
+          "min": 0,
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 11 },
+      "id": 13,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (difficulty) (rate(tool_calls_total{report_family=\"deepeval_locust\", difficulty=~\"$difficulty\", framework=~\"$framework\"}[$__rate_interval]))",
+          "legendFormat": "{{difficulty}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Tool calls /s by difficulty",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Eval/load TRACE rows counted by difficulty.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 40,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": { "group": "A", "mode": "normal" }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 19 },
+      "id": 2,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum by (difficulty) (count_over_time({container=~\"$container\"} |= \"[TRACE]\" | logfmt | difficulty=~\"$difficulty\" | framework=~\"$framework\" [$__auto]))",
+          "legendFormat": "{{difficulty}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Reports by difficulty (deepeval_locust)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Same rows split by framework so DeepEval eval and Locust load can be compared.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 40,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": { "group": "A", "mode": "normal" }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 27 },
+      "id": 3,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum by (framework) (count_over_time({container=~\"$container\"} |= \"[TRACE]\" | logfmt | difficulty=~\"$difficulty\" | framework=~\"$framework\" [$__auto]))",
+          "legendFormat": "{{framework}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Reports by framework",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Pass vs fail from the success= logfmt field.",
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 40,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "stacking": { "group": "A", "mode": "normal" }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 27 },
+      "id": 4,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum by (success) (count_over_time({container=~\"$container\"} |= \"[TRACE]\" |= \"eval_report\" | logfmt | difficulty=~\"$difficulty\" | framework=~\"$framework\" [$__auto]))",
+          "legendFormat": "success={{success}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Pass / fail",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "description": "Individual deepeval_locust TRACE rows for the selected difficulty and framework.",
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 35 },
+      "id": 5,
+      "options": {
+        "dedupStrategy": "none",
+        "displayedFields": ["Time", "framework", "difficulty", "name", "success", "report_family"],
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{container=~\"$container\"} |= \"[TRACE]\" |~ \"$search\" | logfmt | difficulty=~\"$difficulty\" | framework=~\"$framework\" | line_format \"{{.stage}} {{.framework}} [{{.difficulty}}] {{.name}}{{.prompt}} success={{.success}}\"",
+          "legendFormat": "",
+          "refId": "A"
+        }
+      ],
+      "title": "Report rows — filtered by difficulty",
+      "type": "logs"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["deepeval", "locust", "difficulty", "eval", "loki", "prometheus"],
+  "templating": {
+    "list": [
+      {
+        "allValue": "order-agent|order-agent-mcp|order-agent-jenkins",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "datasource": { "type": "loki", "uid": "loki" },
+        "definition": "label_values({container=~\"order-agent|order-agent-mcp|order-agent-jenkins\"}, container)",
+        "includeAll": true,
+        "label": "container",
+        "multi": true,
+        "name": "container",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values({container=~\"order-agent|order-agent-mcp|order-agent-jenkins\"}, container)",
+          "refId": "LokiVariableQueryEditor"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": ".+",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "label": "difficulty",
+        "multi": true,
+        "name": "difficulty",
+        "options": [
+          { "selected": true, "text": "All", "value": "$__all" },
+          { "selected": false, "text": "easy", "value": "easy" },
+          { "selected": false, "text": "medium", "value": "medium" },
+          { "selected": false, "text": "hard", "value": "hard" }
+        ],
+        "query": "easy,medium,hard",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "allValue": ".+",
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "label": "framework",
+        "multi": true,
+        "name": "framework",
+        "options": [
+          { "selected": true, "text": "All", "value": "$__all" },
+          { "selected": false, "text": "deepeval", "value": "deepeval" },
+          { "selected": false, "text": "locust", "value": "locust" }
+        ],
+        "query": "deepeval,locust",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": { "selected": false, "text": ".+", "value": ".+" },
+        "label": "search",
+        "name": "search",
+        "options": [
+          { "selected": true, "text": ".+", "value": ".+" }
+        ],
+        "query": ".+",
+        "skipUrlSync": false,
+        "type": "textbox"
+      }
+    ]
+  },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "DeepEval / Locust — reports by difficulty",
+  "uid": "deepeval-locust-difficulty",
+  "version": 1
+}

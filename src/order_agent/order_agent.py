@@ -25,7 +25,10 @@ from .logging_config import (
     log_trace,
     model_log_fields,
     new_trace_id,
+    observe_tool_call,
     preview,
+    set_eval_context,
+    timed_agent_step,
 )
 
 log = logging.getLogger(__name__)
@@ -137,50 +140,56 @@ def wait_run_with_trace(
     tools_out: list[dict[str, Any]] | None = None,
 ) -> RunResult:
     """send() → log stream usage → wait(). Same terminal result as send().wait()."""
-    run = agent.send(message)
-    agent_id = getattr(agent, "agent_id", None) or getattr(run, "agent_id", None)
-    run_id = getattr(run, "id", None)
-    stream_model = getattr(agent, "model", None)
-    log_trace(
-        "llm_run_start",
-        model_requested=model_requested,
-        agent_id=agent_id,
-        run_id=run_id,
-        **model_log_fields(stream_model),
-    )
-    messages = _iter_run_messages(run)
-    if tools_out is not None:
-        tools_out.extend(_completed_tools(messages))
-    for item in messages:
-        msg_type = getattr(item, "type", None)
-        agent_id = getattr(item, "agent_id", None) or agent_id
-        run_id = getattr(item, "run_id", None) or run_id
-        if msg_type == "system" and getattr(item, "model", None) is not None:
-            stream_model = item.model
-        elif msg_type == "usage":
-            log_llm_turn(
-                model_requested=model_requested,
-                model=stream_model,
-                usage=getattr(item, "usage", None),
-                agent_id=agent_id,
-                run_id=run_id,
-            )
-    result = run.wait()
-    result_model = getattr(result, "model", None) or stream_model
-    log_llm_run(
-        model_requested=model_requested,
-        model=result_model,
-        usage=getattr(result, "usage", None),
-        agent_id=getattr(result, "agent_id", None) or agent_id,
-        run_id=getattr(result, "id", None) or run_id,
-        request_id=getattr(result, "request_id", None),
-        duration_ms=getattr(result, "duration_ms", None),
-        status=getattr(result, "status", None),
-    )
+    completed_tools: list[dict[str, Any]] = []
+    with timed_agent_step("llm_run") as timing:
+        run = agent.send(message)
+        agent_id = getattr(agent, "agent_id", None) or getattr(run, "agent_id", None)
+        run_id = getattr(run, "id", None)
+        stream_model = getattr(agent, "model", None)
+        log_trace(
+            "llm_run_start",
+            model_requested=model_requested,
+            agent_id=agent_id,
+            run_id=run_id,
+            **model_log_fields(stream_model),
+        )
+        messages = _iter_run_messages(run)
+        completed_tools = _completed_tools(messages)
+        if tools_out is not None:
+            tools_out.extend(completed_tools)
+        for item in messages:
+            msg_type = getattr(item, "type", None)
+            agent_id = getattr(item, "agent_id", None) or agent_id
+            run_id = getattr(item, "run_id", None) or run_id
+            if msg_type == "system" and getattr(item, "model", None) is not None:
+                stream_model = item.model
+            elif msg_type == "usage":
+                log_llm_turn(
+                    model_requested=model_requested,
+                    model=stream_model,
+                    usage=getattr(item, "usage", None),
+                    agent_id=agent_id,
+                    run_id=run_id,
+                )
+        result = run.wait()
+        result_model = getattr(result, "model", None) or stream_model
+        log_llm_run(
+            model_requested=model_requested,
+            model=result_model,
+            usage=getattr(result, "usage", None),
+            agent_id=getattr(result, "agent_id", None) or agent_id,
+            run_id=getattr(result, "id", None) or run_id,
+            request_id=getattr(result, "request_id", None),
+            duration_ms=getattr(result, "duration_ms", None),
+            status=getattr(result, "status", None),
+        )
+    for tool in completed_tools:
+        observe_tool_call(str(tool.get("name") or "unknown"), timing["seconds"])
     return result
 
 
 def run_turn(agent: Agent, text: str, include_instructions: bool) -> int:
+    set_eval_context("easy", "deepeval")
     new_trace_id()
     log.info("[REQUEST] method=run_turn prompt=%s", preview(text))
     log_trace("user_token", token_present=False, token_type="none", token="none")
