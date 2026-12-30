@@ -165,6 +165,90 @@ def log_trace(stage: str, **fields: Any) -> None:
     _trace_log.info(" ".join(parts))
 
 
+def model_log_fields(model: Any) -> dict[str, Any]:
+    """Flatten Cursor SDK ModelSelection (or a model id string) for logfmt."""
+    if model is None:
+        return {}
+    if isinstance(model, str):
+        return {"model_id": model} if model else {}
+    model_id = getattr(model, "id", None)
+    fields: dict[str, Any] = {}
+    if isinstance(model_id, str) and model_id:
+        fields["model_id"] = model_id
+    params = getattr(model, "params", None)
+    if params:
+        rendered: list[str] = []
+        for param in params:
+            if isinstance(param, dict):
+                pid = param.get("id", "")
+                pval = param.get("value", "")
+                rendered.append(f"{pid}={pval}" if pid else str(param))
+            else:
+                pid = getattr(param, "id", None)
+                pval = getattr(param, "value", None)
+                rendered.append(f"{pid}={pval}" if pid else str(param))
+        if rendered:
+            fields["model_params"] = ",".join(rendered)
+    return fields
+
+
+def usage_log_fields(usage: Any) -> dict[str, Any]:
+    """Flatten Cursor SDK TokenUsage (snake or camel keys) for logfmt."""
+    if usage is None:
+        return {}
+    if isinstance(usage, dict):
+        def _get(*keys: str) -> Any:
+            for key in keys:
+                if key in usage and usage[key] is not None:
+                    return usage[key]
+            return None
+
+        values = {
+            "input_tokens": _get("input_tokens", "inputTokens"),
+            "output_tokens": _get("output_tokens", "outputTokens"),
+            "cache_read_tokens": _get("cache_read_tokens", "cacheReadTokens"),
+            "cache_write_tokens": _get("cache_write_tokens", "cacheWriteTokens"),
+            "reasoning_tokens": _get("reasoning_tokens", "reasoningTokens"),
+            "total_tokens": _get("total_tokens", "totalTokens"),
+        }
+        return {key: item for key, item in values.items() if item is not None}
+    fields: dict[str, Any] = {}
+    for name in (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "reasoning_tokens",
+        "total_tokens",
+    ):
+        value = getattr(usage, name, None)
+        if value is not None:
+            fields[name] = value
+    return fields
+
+
+def log_llm_turn(*, model_requested: str, model: Any = None, usage: Any = None, **fields: Any) -> None:
+    """Per-turn token usage from SDKUsageMessage (type=usage) on the run stream."""
+    log_trace(
+        "llm_turn",
+        model_requested=model_requested,
+        **model_log_fields(model),
+        **usage_log_fields(usage),
+        **fields,
+    )
+
+
+def log_llm_run(*, model_requested: str, model: Any = None, usage: Any = None, **fields: Any) -> None:
+    """Whole-run model identity and cumulative TokenUsage after run.wait()."""
+    log_trace(
+        "llm_run",
+        model_requested=model_requested,
+        **model_log_fields(model),
+        **usage_log_fields(usage),
+        **fields,
+    )
+
+
 def log_operation_failure(operation: str, result: dict[str, Any]) -> None:
     """WARNING when an operations handler returns ok=false."""
     if result.get("ok"):

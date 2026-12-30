@@ -18,11 +18,18 @@ from order_agent.logging_config import (
     configure_logging,
     incoming_token_fields,
     log_trace,
+    model_log_fields,
     new_trace_id,
     preview,
     redact,
 )
-from order_agent.order_agent import INSTRUCTIONS, MODEL, agent_options, mcp_url
+from order_agent.order_agent import (
+    INSTRUCTIONS,
+    MODEL,
+    agent_options,
+    mcp_url,
+    wait_run_with_trace,
+)
 
 log = logging.getLogger(__name__)
 
@@ -149,8 +156,11 @@ class OrderAgentSession:
                 mcp_url=mcp_url(),
                 model=MODEL,
                 forwarded=forwarded,
+                **model_log_fields(getattr(self._agent, "model", None)),
             )
-            result = self._agent.send(message).wait()
+            result = wait_run_with_trace(
+                self._agent, message, model_requested=MODEL
+            )
             self._include_instructions = False
 
         if result.status == "error":
