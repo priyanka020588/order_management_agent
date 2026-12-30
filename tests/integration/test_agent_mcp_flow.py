@@ -82,10 +82,18 @@ class _ChainAgent:
         payload = _mcp_payload(mcp_result)
         self.trace["mcp_result"] = payload
         run = MagicMock()
+        run.id = "integration-1"
+        run.agent_id = "integration-agent"
+        run.messages.return_value = []
         run.wait.return_value = SimpleNamespace(
             status="finished",
             result=json.dumps(payload),
             id="integration-1",
+            agent_id="integration-agent",
+            model=None,
+            usage=None,
+            duration_ms=0,
+            request_id=None,
         )
         return run
 
