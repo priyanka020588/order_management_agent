@@ -5,3 +5,4 @@ mcp
 pytest
 pytest-html
 playwright==1.49.0
+deepeval

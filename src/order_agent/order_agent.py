@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
+from typing import Any
 
 from cursor_sdk import (
     Agent,
@@ -85,7 +87,55 @@ def _iter_run_messages(run: object) -> list[object]:
         return []
 
 
-def wait_run_with_trace(agent: Agent, message: str, *, model_requested: str = MODEL) -> RunResult:
+def _json_safe(value: Any) -> Any:
+    try:
+        json.dumps(value)
+        return value
+    except TypeError:
+        return str(value)
+
+
+def _completed_tools(messages: list[object]) -> list[dict[str, Any]]:
+    """Completed/error MCP tool turns. Live SDK names the wrapper 'mcp' and puts toolName in args."""
+    tools: list[dict[str, Any]] = []
+    for item in messages:
+        if getattr(item, "type", None) != "tool_call":
+            continue
+        if getattr(item, "status", None) not in ("completed", "error"):
+            continue
+        args = getattr(item, "args", None)
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                args = {}
+        if not isinstance(args, dict):
+            args = {}
+        name = str(args.get("toolName") or args.get("tool_name") or getattr(item, "name", "") or "")
+        inner = args.get("args")
+        if not isinstance(inner, dict):
+            inner = {
+                key: value
+                for key, value in args.items()
+                if key not in {"toolName", "tool_name", "providerIdentifier"}
+            }
+        tools.append(
+            {
+                "name": name,
+                "args": _json_safe(inner),
+                "output": _json_safe(getattr(item, "result", None)),
+            }
+        )
+    return tools
+
+
+def wait_run_with_trace(
+    agent: Agent,
+    message: str,
+    *,
+    model_requested: str = MODEL,
+    tools_out: list[dict[str, Any]] | None = None,
+) -> RunResult:
     """send() → log stream usage → wait(). Same terminal result as send().wait()."""
     run = agent.send(message)
     agent_id = getattr(agent, "agent_id", None) or getattr(run, "agent_id", None)
@@ -98,7 +148,10 @@ def wait_run_with_trace(agent: Agent, message: str, *, model_requested: str = MO
         run_id=run_id,
         **model_log_fields(stream_model),
     )
-    for item in _iter_run_messages(run):
+    messages = _iter_run_messages(run)
+    if tools_out is not None:
+        tools_out.extend(_completed_tools(messages))
+    for item in messages:
         msg_type = getattr(item, "type", None)
         agent_id = getattr(item, "agent_id", None) or agent_id
         run_id = getattr(item, "run_id", None) or run_id

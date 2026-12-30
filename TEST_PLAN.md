@@ -194,6 +194,12 @@ PYTHONPATH=src:. python3 -m pytest tests/e2e/ -v
 
 Files: `tests/e2e/test_main_flow.py` (create success, validation, get 404) and `tests/e2e/test_booking_flows.py` (inventory error, list, get success, update, delete).
 
+## Agent testing and evaluation landscape
+
+Full checklist (prompt setup, tool calls, out-of-scope behavior, model comparison, UI, MCP/Booker, E2E, safety, latency/cost, trajectory scoring, session/context, CI): [docs/agent-testing-evaluation.md](docs/agent-testing-evaluation.md). Industry eval harnesses (DeepEval, Promptfoo, Langfuse, and how they fit this Cursor SDK + Jenkins stack): [docs/agent-eval-frameworks.md](docs/agent-eval-frameworks.md).
+
+![Agent testing and evaluation landscape](docs/agent-testing-evaluation.png)
+
 ### Next steps to raise coverage
 
 - `booker_client.py`: add mock-transport tests for the get, create, replace, and delete methods

@@ -125,6 +125,7 @@ class OrderAgentSession:
         self._agent_cm = None
         self._agent: Agent | None = None
         self._include_instructions = True
+        self.last_tools: list = []
 
     def start(self) -> None:
         api_key = os.environ.get("CURSOR_API_KEY", "").strip()
@@ -158,8 +159,9 @@ class OrderAgentSession:
                 forwarded=forwarded,
                 **model_log_fields(getattr(self._agent, "model", None)),
             )
+            self.last_tools = []
             result = wait_run_with_trace(
-                self._agent, message, model_requested=MODEL
+                self._agent, message, model_requested=MODEL, tools_out=self.last_tools
             )
             self._include_instructions = False
 
@@ -241,6 +243,22 @@ def chat():
             "html": format_agent_response(text),
         }
     )
+
+
+@app.post("/prompt")
+def prompt():
+    """Forward a prompt to the in-process agent. JSON in, JSON out."""
+    payload = request.get_json(silent=True) or {}
+    text = str(payload.get("prompt") or "").strip()
+    if not text:
+        return jsonify({"ok": False, "error": "Enter a booking request."}), 400
+    try:
+        result = SESSION.ask(text)
+    except CursorAgentError as err:
+        return jsonify({"ok": False, "error": err.message}), 502
+    except Exception as err:
+        return jsonify({"ok": False, "error": str(err)}), 500
+    return jsonify({"ok": True, "text": result, "tools": SESSION.last_tools})
 
 
 def main() -> None:
