@@ -9,10 +9,12 @@ import logging
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 from cursor_sdk import Agent, CursorAgentError
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from order_agent.logging_config import (
     configure_logging,
@@ -20,8 +22,10 @@ from order_agent.logging_config import (
     log_trace,
     model_log_fields,
     new_trace_id,
+    observe_api_request,
     preview,
     redact,
+    set_eval_context_from_request,
 )
 from order_agent.order_agent import (
     INSTRUCTIONS,
@@ -206,14 +210,25 @@ def log_incoming_request() -> None:
     )
 
 
+def _timed_api(endpoint: str, status: int, started: float) -> None:
+    observe_api_request(request.method, endpoint, status, time.perf_counter() - started)
+
+
 @app.get("/")
 def index():
     return send_from_directory(UI_DIR, "order_agent_ui.html")
 
 
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
+
+
 @app.post("/api/chat")
 def chat():
     payload = request.get_json(silent=True) or {}
+    set_eval_context_from_request(payload, request.headers)
+    started = time.perf_counter()
     prompt = str(payload.get("prompt") or "").strip()
     new_trace_id()
     log_trace("user_token", **incoming_token_fields(request.headers, payload))
@@ -222,6 +237,7 @@ def chat():
     if not prompt:
         log.warning("[ERROR] chat rejected empty prompt")
         log_trace("user_response", ok=False, error="Enter a booking request.")
+        _timed_api("/api/chat", 400, started)
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
 
     try:
@@ -229,13 +245,16 @@ def chat():
     except CursorAgentError as err:
         log.warning("[ERROR] chat CursorAgentError: %s", preview(err.message))
         log_trace("user_response", ok=False, error=err.message)
+        _timed_api("/api/chat", 502, started)
         return jsonify({"ok": False, "error": err.message}), 502
     except Exception as err:
         log.error("[ERROR] chat failed: %s", err)
         log_trace("user_response", ok=False, error=str(err))
+        _timed_api("/api/chat", 500, started)
         return jsonify({"ok": False, "error": str(err)}), 500
 
     log_trace("user_response", ok=True, displayed=text)
+    _timed_api("/api/chat", 200, started)
     return jsonify(
         {
             "ok": True,
@@ -249,15 +268,21 @@ def chat():
 def prompt():
     """Forward a prompt to the in-process agent. JSON in, JSON out."""
     payload = request.get_json(silent=True) or {}
+    set_eval_context_from_request(payload, request.headers)
+    started = time.perf_counter()
     text = str(payload.get("prompt") or "").strip()
     if not text:
+        _timed_api("/prompt", 400, started)
         return jsonify({"ok": False, "error": "Enter a booking request."}), 400
     try:
         result = SESSION.ask(text)
     except CursorAgentError as err:
+        _timed_api("/prompt", 502, started)
         return jsonify({"ok": False, "error": err.message}), 502
     except Exception as err:
+        _timed_api("/prompt", 500, started)
         return jsonify({"ok": False, "error": str(err)}), 500
+    _timed_api("/prompt", 200, started)
     return jsonify({"ok": True, "text": result, "tools": SESSION.last_tools})
 
 
